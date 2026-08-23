@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>أدعية بعد الفجر</title>
+<meta name="description" content="أدعية بعد صلاة الفجر لكل فرد من العائلة مع تتبع يومي وسلسلة إنجاز">
+<meta name="theme-color" content="#12213D">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="أدعية الفجر">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Tajawal:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#12213D;
+    --twilight:#2C3E63;
+    --rose:#E8B4A0;
+    --gold:#CDA043;
+    --gold-light:#E8CE9C;
+    --paper:#FAF6EE;
+    --text-dark:#14161A;
+    --text-soft:#3A4048;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{background:var(--ink);}
+  body{
+    font-family:'Tajawal', 'Segoe UI', Tahoma, Arial, sans-serif;
+    background:linear-gradient(180deg, var(--ink) 0%, var(--twilight) 30%, var(--rose) 76%, var(--gold-light) 100%);
+    min-height:100vh;
+    color:var(--text-dark);
+    padding:calc(24px + env(safe-area-inset-top)) 16px calc(60px + env(safe-area-inset-bottom));
+  }
+  .wrap{max-width:540px; margin:0 auto;}
+
+  header{text-align:center; margin-bottom:22px; color:#fff;}
+  .crescent{
+    font-size:30px; color:var(--gold-light); display:block; margin-bottom:6px;
+    text-shadow:0 0 18px rgba(232,206,156,0.6);
+  }
+  h1{
+    font-family:'Aref Ruqaa', 'Traditional Arabic', Tahoma, serif; font-weight:700; font-size:30px;
+    letter-spacing:0.5px; margin-bottom:4px;
+  }
+  .subtitle{font-size:13px; color:rgba(255,255,255,0.95); font-weight:500;}
+  .dates{font-size:11.5px; color:rgba(255,255,255,0.85); margin-top:8px; letter-spacing:0.3px; font-weight:500;}
+  .install-hint{
+    display:none; text-align:center; margin-top:10px; font-size:11.5px; color:var(--ink);
+    background:rgba(255,255,255,0.92); border-radius:20px; padding:6px 14px; font-weight:700;
+    cursor:pointer; border:none; width:fit-content; margin-inline:auto;
+  }
+  .install-hint.show{display:block;}
+
+  .tasbih{
+    position:relative; display:flex; justify-content:space-between; align-items:center;
+    margin:26px 4px 8px; padding:0 2px; overflow-x:auto; gap:4px;
+  }
+  .tasbih::before{
+    content:''; position:absolute; top:50%; left:6px; right:6px; height:1px;
+    background:repeating-linear-gradient(90deg, rgba(255,255,255,0.55) 0 4px, transparent 4px 9px);
+    transform:translateY(-50%); z-index:0;
+  }
+  .bead{
+    position:relative; z-index:1; width:46px; height:46px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #3d4d70, var(--ink));
+    border:1.5px solid rgba(255,255,255,0.35);
+    display:flex; align-items:center; justify-content:center;
+    font-size:18px; color:rgba(255,255,255,0.85);
+    cursor:pointer; transition:all .35s ease; flex-shrink:0;
+  }
+  .bead .glyph{font-family:'Aref Ruqaa', 'Traditional Arabic', Tahoma, serif; line-height:1;}
+  .bead.active{
+    border-color:var(--gold-light); box-shadow:0 0 0 3px rgba(232,206,156,0.25);
+    transform:scale(1.08);
+  }
+  .bead.done{
+    background:radial-gradient(circle at 35% 30%, var(--gold-light), var(--gold));
+    color:var(--ink); border-color:var(--gold);
+  }
+  .bead:focus-visible{outline:2px solid var(--gold-light); outline-offset:2px;}
+  .labels{display:flex; justify-content:space-between; margin:6px 2px 0; padding:0 2px; gap:4px;}
+  .labels span{
+    width:46px; text-align:center; font-size:9.5px; color:rgba(255,255,255,0.95);
+    flex-shrink:0; font-weight:700;
+  }
+
+  .streak{
+    text-align:center; margin:18px 0 20px; font-size:12.5px; color:rgba(255,255,255,0.97);
+    display:flex; align-items:center; justify-content:center; gap:6px; font-weight:500;
+  }
+  .streak b{color:var(--gold-light); font-size:15px;}
+
+  .card{
+    background:var(--paper); border-radius:18px; padding:26px 22px 22px;
+    box-shadow:0 18px 40px rgba(18,33,61,0.35);
+    position:relative; overflow:hidden;
+  }
+  .card::before{
+    content:''; position:absolute; top:0; right:0; left:0; height:4px;
+    background:linear-gradient(90deg, var(--gold), var(--rose), var(--gold));
+  }
+  .card-head{display:flex; align-items:center; gap:10px; margin-bottom:14px;}
+  .card-icon{
+    width:38px; height:38px; border-radius:50%; background:var(--gold-light);
+    display:flex; align-items:center; justify-content:center; font-family:'Aref Ruqaa','Traditional Arabic',Tahoma,serif;
+    font-size:18px; color:var(--ink); flex-shrink:0;
+  }
+  .card-title{font-family:'Aref Ruqaa', 'Traditional Arabic', Tahoma, serif; font-size:21px; color:var(--ink); font-weight:700;}
+  .card-note{font-size:11.5px; color:var(--text-soft); margin-top:1px; font-weight:600;}
+
+  .toggle-row{display:flex; gap:8px; margin-bottom:16px;}
+  .chip{
+    padding:7px 16px; border-radius:20px; border:1.5px solid var(--ink);
+    font-size:12.5px; font-family:'Tajawal'; cursor:pointer; background:transparent;
+    color:var(--ink); transition:all .2s;
+  }
+  .chip.active{background:var(--ink); color:#fff;}
+  .chip:focus-visible{outline:2px solid var(--gold); outline-offset:2px;}
+
+  .dua p{
+    font-size:17px; line-height:2.15; color:var(--text-dark); margin-bottom:14px; font-weight:500;
+  }
+  .dua p:last-child{margin-bottom:0;}
+
+  .dua-list{list-style:none;}
+  .dua-list li{
+    display:flex; gap:10px; margin-bottom:15px; font-size:16px; line-height:1.95;
+    align-items:flex-start; color:var(--text-dark); font-weight:500;
+  }
+  .dua-list li:last-child{margin-bottom:0;}
+  .dua-num{
+    flex-shrink:0; width:24px; height:24px; border-radius:50%; margin-top:2px;
+    background:var(--gold-light); color:var(--ink); display:flex; align-items:center;
+    justify-content:center; font-size:11.5px; font-weight:700;
+  }
+  .dua-src{display:block; font-size:11.5px; color:var(--text-soft); margin-top:3px; font-weight:600;}
+
+  .group-title{
+    font-family:'Aref Ruqaa', 'Traditional Arabic', Tahoma, serif; color:var(--gold); font-size:16.5px;
+    margin:18px 0 10px; border-bottom:1px solid var(--gold-light); padding-bottom:6px;
+  }
+  .group-title:first-child{margin-top:0;}
+
+  .actions{display:flex; gap:10px; margin-top:22px;}
+  .btn{
+    flex:1; border:none; border-radius:12px; padding:13px 10px; font-family:'Tajawal';
+    font-size:14.5px; font-weight:700; cursor:pointer; transition:all .2s;
+  }
+  .btn-done{background:var(--ink); color:#fff;}
+  .btn-done.on{background:var(--gold);}
+  .btn-next{background:transparent; border:1.5px solid var(--ink); color:var(--ink);}
+  .btn:active{transform:scale(0.97);}
+  .btn:focus-visible{outline:2px solid var(--gold); outline-offset:2px;}
+
+  footer{text-align:center; margin-top:22px; font-size:11px; color:rgba(255,255,255,0.85); font-weight:500;}
+  .loading{text-align:center; color:#fff; padding:40px 0; font-size:13px;}
+
+  @media (prefers-reduced-motion: reduce){
+    .bead, .chip, .btn{transition:none;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="crescent">☾ ✶</span>
+    <h1>أدعية بعد الفجر</h1>
+    <div class="subtitle">لحظة صافية… ادعُ لمن تحب</div>
+    <div class="dates" id="dateLine">—</div>
+    <button class="install-hint" id="installBtn">📲 تثبيت التطبيق على الجهاز</button>
+  </header>
+  <div id="app" class="loading">جارٍ التحميل…</div>
+</div>
+
+<script>
+const CATEGORIES = [
+  { id:'father', label:'والدي', hasToggle:true, toggleKey:'fatherState',
+    toggleOptions:[{key:'deceased',label:'متوفى'},{key:'alive',label:'حيّ'}],
+    variants:{
+      deceased:{ glyph:'☾', title:'دعاء لوالدي رحمه الله', note:'اللهم اغفر له وارحمه', type:'list', items:[
+        {t:'اللهم اغفر لأبي وارحمه، وعافِه واعفُ عنه', s:'من دعاء الجنازة'},
+        {t:'اللهم أكرم نُزُله، ووسِّع مدخله، واغسله بالماء والثلج والبَرَد', s:'من دعاء الجنازة'},
+        {t:'اللهم نقِّه من الخطايا كما يُنقَّى الثوب الأبيض من الدنس', s:'من دعاء الجنازة'},
+        {t:'اللهم أبدله داراً خيراً من داره، وأهلاً خيراً من أهله، وأدخله الجنة، وأعذه من عذاب القبر وعذاب النار', s:'من دعاء الجنازة'},
+        {t:'اللهم افسح له في قبره مدّ بصره، ونوِّر له فيه'},
+        {t:'اللهم اجعل قبره روضة من رياض الجنة، ولا تجعله حفرة من حفر النار'},
+        {t:'اللهم ارفع درجته في عليّين، واخلفني فيه بخير'},
+        {t:'اللهم اجعل ما قدّمتُ له من دعاء في ميزان حسناته'},
+        {t:'اللهم لا تحرمني أجره، ولا تفتنّي بعده، واغفر لي وله'},
+        {t:'اللهم اجمعني به في جنّات النعيم مع الذين أنعمت عليهم من النبيين والصدّيقين والشهداء والصالحين'}
+      ]},
+      alive:{ glyph:'☀', title:'دعاء لوالدي حفظه الله', note:'اللهم أطِل عمره في طاعتك', type:'list', items:[
+        {t:'اللهم احفظ أبي بحفظك، وأدِم عليه الصحة والعافية في بدنه ودينه وعقله'},
+        {t:'اللهم أطِل عمره على طاعتك، ولا تُرني فيه مكروهاً'},
+        {t:'اللهم اطمئنّ قلبه، وأذهب عنه كل همٍّ وحزن'},
+        {t:'اللهم ارزقه القناعة والرضا وراحة البال'},
+        {t:'اللهم اغفر ذنبه، وتقبّل توبته، وارفع درجته'},
+        {t:'اللهم اجعل برّي به سبباً في رضاك عني'},
+        {t:'اللهم أعنّي على خدمته وإكرامه وبرّه ما بقي'},
+        {t:'اللهم ارزقه القوة والعافية في بدنه، وثبّته على الحق'},
+        {t:'اللهم أقرّ عينه بصلاح أبنائه وذريته'},
+        {t:'اللهم إذا حان أجله فتوفّه على الإيمان، واختم له بالحسنى، وأدخله الجنة برحمتك'}
+      ]}
+    }
+  },
+  { id:'mother', label:'والدتي', type:'list', glyph:'♡',
+    title:'دعاء لوالدتي', note:'اللهم أطل عمرها في طاعتك', items:[
+      {t:'اللهم احفظ أمي بحفظك، وأدِم عليها الصحة والعافية في بدنها ودينها وعقلها'},
+      {t:'اللهم أطِل عمرها على طاعتك، ولا تُريني فيها مكروهاً'},
+      {t:'اللهم اطمئنّ قلبها، وأذهب عنها كل همٍّ وحزن'},
+      {t:'اللهم ارزقها القناعة والرضا وراحة البال'},
+      {t:'اللهم اغفر ذنبها، وتقبّل توبتها، وارفع درجتها'},
+      {t:'اللهم اجعل برّي بها سبباً في رضاك عني'},
+      {t:'اللهم أعنّي على خدمتها وإكرامها وبرّها ما بقيت'},
+      {t:'اللهم ارزقها القوة والعافية في بدنها، وثبّتها على الحق'},
+      {t:'اللهم أقرّ عينها بصلاح أبنائها وذريتها'},
+      {t:'اللهم إذا حان أجلها فتوفّها على الإيمان، واختم لها بالحسنى، وأدخلها الجنة برحمتك'}
+    ]
+  },
+  { id:'spouse', label:'زوجي', hasToggle:true, toggleKey:'spouseGender',
+    toggleOptions:[{key:'wife',label:'زوجتي'},{key:'husband',label:'زوجي'}],
+    variants:{
+      wife:{ glyph:'∞', title:'دعاء لزوجتي', note:'اللهم ألِّف بين قلوبنا', type:'list', items:[
+        {t:'اللهم بارك لي في زوجتي وبارك لها فيّ'},
+        {t:'اللهم ألِّف بين قلوبنا، واجمع بيننا على خير'},
+        {t:'اللهم أدِم بيننا المودة والرحمة'},
+        {t:'اللهم احفظها بحفظك، وارزقها الصحة والعافية'},
+        {t:'اللهم اجعلها قرّة عين لي في الدنيا والآخرة'},
+        {t:'اللهم أعنّي على حسن عشرتها، وأعنها على حسن عشرتي'},
+        {t:'اللهم اغفر لها ذنبها، وارفع درجتها، وأصلح لها شأنها كله'},
+        {t:'اللهم ارزقنا الذرية الصالحة، واجعلهم قرّة أعين لنا'},
+        {t:'اللهم اجعل بيتنا عامراً بذكرك، مطمئناً بطاعتك'},
+        {t:'اللهم اجمعنا في جنّتك مع النبيين والصدّيقين'}
+      ]},
+      husband:{ glyph:'∞', title:'دعاء لزوجي', note:'اللهم ألِّف بين قلوبنا', type:'list', items:[
+        {t:'اللهم بارك لي في زوجي وبارك له فيّ'},
+        {t:'اللهم ألِّف بين قلوبنا، واجمع بيننا على خير'},
+        {t:'اللهم أدِم بيننا المودة والرحمة'},
+        {t:'اللهم احفظه بحفظك، وارزقه الصحة والعافية'},
+        {t:'اللهم اجعله قرّة عين لي في الدنيا والآخرة'},
+        {t:'اللهم أعنّي على حسن عشرته، وأعنه على حسن عشرتي'},
+        {t:'اللهم اغفر له ذنبه، وارفع درجته، وأصلح له شأنه كله'},
+        {t:'اللهم ارزقنا الذرية الصالحة، واجعلهم قرّة أعين لنا'},
+        {t:'اللهم اجعل بيتنا عامراً بذكرك، مطمئناً بطاعتك'},
+        {t:'اللهم اجمعنا في جنّتك مع النبيين والصدّيقين'}
+      ]}
+    }
+  },
+  { id:'children', label:'أبنائي', type:'list', glyph:'✧',
+    title:'دعاء لأبنائي', note:'اللهم أصلح لي ذريتي', items:[
+      {t:'اللهم أصلح لي ذريتي، واجعلهم قرّة عين لي في الدنيا والآخرة'},
+      {t:'اللهم اجعلهم من الصالحين المهتدين، وقِهم الفتن ما ظهر منها وما بطن'},
+      {t:'اللهم احفظهم بحفظك، وأحطهم بعنايتك ورعايتك'},
+      {t:'اللهم بارك لهم في أعمارهم وأبدانهم وعقولهم'},
+      {t:'اللهم ارزقهم العلم النافع، والعمل الصالح، والفهم في الدين'},
+      {t:'اللهم ثبّتهم على الإيمان حتى يلقوك وهم راضون عنك'},
+      {t:'اللهم اجعلهم أبراراً بوالديهم، وباعد بينهم وبين العقوق'},
+      {t:'اللهم يسّر لهم أمورهم، وسهّل لهم طريق الخير أينما كانوا'},
+      {t:'اللهم ارزقهم الرفيق الصالح والزوج الصالح إذا آن أوانه'},
+      {t:'اللهم اجعلني وإيّاهم من عبادك الصالحين، واجمعنا في جنّات النعيم'}
+    ]
+  },
+  { id:'brothers', label:'إخوتي', type:'list', glyph:'⟡',
+    title:'دعاء لإخوتي', note:'اللهم اجمع شملنا على الخير', items:[
+      {t:'اللهم احفظ إخوتي أينما كانوا'},
+      {t:'اللهم ارزقهم التوفيق في دينهم ودنياهم'},
+      {t:'اللهم اجمع شملنا على الخير والتقوى'},
+      {t:'اللهم ألِّف بين قلوبنا، وأبعد عنّا الشحناء والقطيعة'},
+      {t:'اللهم اجعلنا عوناً لبعضنا على البرّ والخير'},
+      {t:'اللهم اهدهم لما تحب وترضى'},
+      {t:'اللهم بارك لهم في أعمارهم وأرزاقهم'},
+      {t:'اللهم أصلح أحوالهم، واكفهم شرّ أنفسهم وشرّ كل ذي شرّ'},
+      {t:'اللهم ارزقهم الزوجة الصالحة والذرية الصالحة'},
+      {t:'اللهم اجمعنا وإيّاهم في مستقر رحمتك'}
+    ]
+  },
+  { id:'sisters', label:'أخواتي', type:'list', glyph:'❀',
+    title:'دعاء لأخواتي', note:'اللهم ارزقهنّ الستر والسعادة', items:[
+      {t:'اللهم احفظ أخواتي أينما كنّ'},
+      {t:'اللهم ارزقهنّ الستر والعفاف'},
+      {t:'اللهم اجمع شملنا على الخير والتقوى'},
+      {t:'اللهم من كانت منهنّ متزوجة فبارك لها في زوجها وذريتها'},
+      {t:'اللهم من لم تتزوج منهنّ فارزقها الزوج الصالح'},
+      {t:'اللهم اجعلهنّ من الصالحات القانتات الحافظات'},
+      {t:'اللهم أدِم المودة والألفة بيننا'},
+      {t:'اللهم اجعلنا يداً واحدة متعاونين على البرّ والتقوى'},
+      {t:'اللهم أصلح أحوالهنّ، وفرّج همّهنّ، ويسّر أمرهنّ'},
+      {t:'اللهم احفظهنّ بحفظك ما حييت وبعد مماتي'}
+    ]
+  },
+  { id:'general', label:'الرزق والهداية', type:'grouped', glyph:'❋',
+    title:'أدعية جامعة مأثورة', note:'للرزق والهداية والصلاح',
+    groups:[
+      { name:'للرزق', items:[
+        {t:'اللَّهُمَّ اكْفِنِي بِحَلاَلِكَ عَنْ حَرَامِكَ، وَأَغْنِنِي بِفَضْلِكَ عَمَّنْ سِوَاكَ', s:'رواه الترمذي'},
+        {t:'اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا', s:'رواه ابن ماجه'},
+        {t:'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ', s:'سورة البقرة: 201'}
+      ]},
+      { name:'للهداية', items:[
+        {t:'اهدنا الصراط المستقيم', s:'سورة الفاتحة: 6'},
+        {t:'اللَّهُمَّ إِنِّي أَسْأَلُكَ الْهُدَى وَالتُّقَى وَالْعَفَافَ وَالْغِنَى', s:'رواه مسلم'},
+        {t:'رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِن لَّدُنكَ رَحْمَةً', s:'سورة آل عمران: 8'}
+      ]},
+      { name:'للصلاح', items:[
+        {t:'اللَّهُمَّ أَصْلِحْ لِي دِينِي الَّذِي هُوَ عِصْمَةُ أَمْرِي', s:'رواه مسلم'},
+        {t:'رَبِّ أَوْزِعْنِي أَنْ أَشْكُرَ نِعْمَتَكَ الَّتِي أَنْعَمْتَ عَلَيَّ وَعَلَى وَالِدَيَّ وَأَنْ أَعْمَلَ صَالِحًا تَرْضَاهُ وَأَصْلِحْ لِي فِي ذُرِّيَّتِي', s:'سورة الأحقاف: 15'},
+        {t:'رَبِّ اجْعَلْنِي مُقِيمَ الصَّلَاةِ وَمِن ذُرِّيَّتِي رَبَّنَا وَتَقَبَّلْ دُعَاءِ', s:'سورة إبراهيم: 40'},
+        {t:'اللهم إني أسألك فعل الخيرات، وترك المنكرات، وحبّ المساكين', s:'رواه أحمد'}
+      ]}
+    ]
+  }
+];
+
+function todayKey(){
+  const d = new Date();
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+let history = {};
+let settings = { fatherState:'deceased', spouseGender:'wife' };
+let current = CATEGORIES[0].id;
+
+async function loadHistory(){
+  try{
+    const raw = localStorage.getItem('fajr-dua-history');
+    if(raw) history = JSON.parse(raw);
+  }catch(e){ history = {}; }
+}
+async function saveHistory(){
+  try{ localStorage.setItem('fajr-dua-history', JSON.stringify(history)); }
+  catch(e){ console.error('تعذّر الحفظ', e); }
+}
+async function loadSettings(){
+  try{
+    const raw = localStorage.getItem('fajr-dua-settings');
+    if(raw) settings = Object.assign(settings, JSON.parse(raw));
+  }catch(e){}
+}
+async function saveSettings(){
+  try{ localStorage.setItem('fajr-dua-settings', JSON.stringify(settings)); }
+  catch(e){ console.error('تعذّر حفظ الإعدادات', e); }
+}
+
+function todaysDone(){ return history[todayKey()] || []; }
+
+function computeStreak(){
+  let streak = 0;
+  let d = new Date();
+  while(true){
+    const key = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const done = history[key] || [];
+    const allDone = CATEGORIES.every(c => done.includes(c.id));
+    if(allDone){ streak++; d.setDate(d.getDate()-1); } else break;
+  }
+  return streak;
+}
+
+function setDates(){
+  const now = new Date();
+  const g = now.toLocaleDateString('ar-SA', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  let h = '';
+  try{ h = new Intl.DateTimeFormat('ar-SA-u-ca-islamic', { year:'numeric', month:'long', day:'numeric' }).format(now); }catch(e){}
+  document.getElementById('dateLine').textContent = h ? (g + ' • ' + h) : g;
+}
+
+function activeVariant(cat){
+  if(!cat.hasToggle) return cat;
+  const state = settings[cat.toggleKey];
+  return cat.variants[state];
+}
+function beadGlyph(cat){
+  const v = activeVariant(cat);
+  return v.glyph || cat.glyph;
+}
+function beadLabel(cat){
+  if(cat.id === 'spouse') return settings.spouseGender === 'husband' ? 'زوجي' : 'زوجتي';
+  return cat.label;
+}
+
+function renderContent(v){
+  if(v.type === 'list'){
+    return `<ul class="dua-list">${v.items.map((it,i)=>`
+      <li><span class="dua-num">${i+1}</span><span>${it.t}${it.s?`<span class="dua-src">${it.s}</span>`:''}</span></li>
+    `).join('')}</ul>`;
+  }
+  if(v.type === 'grouped'){
+    return v.groups.map(g => `
+      <div class="group-title">${g.name}</div>
+      <ul class="dua-list">${g.items.map((it,i)=>`
+        <li><span class="dua-num">${i+1}</span><span>${it.t}${it.s?`<span class="dua-src">${it.s}</span>`:''}</span></li>
+      `).join('')}</ul>
+    `).join('');
+  }
+  return '';
+}
+
+function render(){
+  const done = todaysDone();
+  const streak = computeStreak();
+  const cat = CATEGORIES.find(c => c.id === current);
+  const v = activeVariant(cat);
+
+  const beads = CATEGORIES.map(c => {
+    const isDone = done.includes(c.id);
+    const isActive = c.id === current;
+    return `<div class="bead ${isDone?'done':''} ${isActive?'active':''}" data-id="${c.id}" role="button" tabindex="0" aria-label="${beadLabel(c)}">
+      <span class="glyph">${isDone ? '✓' : beadGlyph(c)}</span>
+    </div>`;
+  }).join('');
+  const labels = CATEGORIES.map(c => `<span>${beadLabel(c)}</span>`).join('');
+
+  let toggleHtml = '';
+  if(cat.hasToggle){
+    toggleHtml = `<div class="toggle-row">${cat.toggleOptions.map(o=>`
+      <button class="chip ${settings[cat.toggleKey]===o.key?'active':''}" data-toggle="${cat.toggleKey}" data-val="${o.key}">${o.label}</button>
+    `).join('')}</div>`;
+  }
+
+  const isDoneNow = done.includes(cat.id);
+
+  document.getElementById('app').innerHTML = `
+    <div class="tasbih" id="tasbih">${beads}</div>
+    <div class="labels">${labels}</div>
+    <div class="streak">🔥 أيام متتالية أكملت فيها الجميع: <b>${streak}</b></div>
+    <div class="card">
+      <div class="card-head">
+        <div class="card-icon">${v.glyph || cat.glyph}</div>
+        <div>
+          <div class="card-title">${v.title}</div>
+          <div class="card-note">${v.note}</div>
+        </div>
+      </div>
+      ${toggleHtml}
+      ${renderContent(v)}
+      <div class="actions">
+        <button class="btn btn-done ${isDoneNow?'on':''}" id="doneBtn">${isDoneNow ? '✓ تمّ اليوم' : 'وضع علامة تمّ'}</button>
+        <button class="btn btn-next" id="nextBtn">التالي ←</button>
+      </div>
+    </div>
+    <footer>اللهم تقبّل منّا ومنكم صالح الدعاء</footer>
+  `;
+
+  document.querySelectorAll('.bead').forEach(el=>{
+    el.addEventListener('click', ()=>{ current = el.dataset.id; render(); });
+    el.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); current = el.dataset.id; render(); } });
+  });
+  document.querySelectorAll('[data-toggle]').forEach(el=>{
+    el.addEventListener('click', async ()=>{
+      settings[el.dataset.toggle] = el.dataset.val;
+      await saveSettings();
+      render();
+    });
+  });
+  document.getElementById('doneBtn').addEventListener('click', toggleDone);
+  document.getElementById('nextBtn').addEventListener('click', ()=>{
+    const idx = CATEGORIES.findIndex(c=>c.id===current);
+    current = CATEGORIES[(idx+1) % CATEGORIES.length].id;
+    render();
+  });
+}
+
+async function toggleDone(){
+  const key = todayKey();
+  if(!history[key]) history[key] = [];
+  const idx = history[key].indexOf(current);
+  if(idx >= 0) history[key].splice(idx,1);
+  else history[key].push(current);
+  await saveHistory();
+  render();
+}
+
+(async function init(){
+  setDates();
+  await loadHistory();
+  await loadSettings();
+  render();
+})();
+
+// PWA: register service worker + custom install prompt
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
+}
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e)=>{
+  e.preventDefault();
+  deferredPrompt = e;
+  const btn = document.getElementById('installBtn');
+  if(btn) btn.classList.add('show');
+});
+document.addEventListener('click', async (e)=>{
+  if(e.target && e.target.id === 'installBtn' && deferredPrompt){
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    e.target.classList.remove('show');
+  }
+});
+</script>
+</body>
+</html>

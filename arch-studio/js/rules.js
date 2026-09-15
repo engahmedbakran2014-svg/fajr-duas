@@ -35,16 +35,32 @@
     corridorMin: 1.20,
     unitMinArea: 60.00,
     lightwellMinW: 2.00, lightwellMinD: 3.00, lightwellMinA: 6.00,
-    partition: 0.12,
+    partition: 0.20,
 
     /* السلم */
     stair: { flightW: 1.20, tread: 0.30, riserMin: 0.15, riserMax: 0.16, maxStepsFlight: 14, wellW: 0.20, landing: 1.20 },
+    stairForms: { 2: 'قلبتان (حرف U)', 3: 'ثلاث قلبات فوق بعضها' },
 
-    /* المصعد */
+    /* المصعد — 1.80×1.80 افتراضيًا، وتقبل 1.70×1.70 كما في المخططات المرجعية */
     elev: { w: 1.80, d: 1.80, clear: 1.80 },
+    elevOptions: [
+      { key: 'p6',  name: 'مصعد ركاب 6 أشخاص', w: 1.70, d: 1.70, cabin: '1.10×1.40' },
+      { key: 'p8',  name: 'مصعد ركاب 8 أشخاص', w: 1.80, d: 1.80, cabin: '1.30×1.40' },
+      { key: 'bed', name: 'مصعد نقالة/أثاث',    w: 1.80, d: 2.40, cabin: '1.30×2.10' }
+    ],
 
-    /* دورة المياه الخاصة */
+    /* دورة المياه الخاصة (متكاملة) */
     bath: { w: 1.80, l: 2.70, fixture: 0.90, doorOffset: 0.20, order: ['مغسلة', 'كرسي', 'مرشة'] },
+
+    /* المجموعة الصحية لزون الضيافة — مستنبطة من المخططات المرجعية:
+       مغاسل خارجية 2.70×1.70 يليها حمام بكرسي فقط 2.10×1.70 */
+    guestWash: { w: 2.70, d: 1.70 },
+    guestWC:   { w: 2.10, d: 1.70 },
+    dress:     { w: 2.50, d: 3.00 },
+
+    /* التقسيم الداخلي والأعمدة */
+    partitionIn: 0.20,
+    column: { w: 0.30, d: 0.60, square: 0.30 },
 
     /* البروز */
     projection: 1.25,
@@ -145,12 +161,17 @@
     var per = Math.ceil(n / flights);
     if (per > s.maxStepsFlight) { flights++; per = Math.ceil(n / flights); }
     var run = (per - 1) * s.tread;                       // آخر قائم ينتهي بالبسطة
-    var coreW = flights >= 3 ? (3 * s.flightW + 2 * s.wellW) : (2 * s.flightW + s.wellW);
+    /* شكل السلم: قلبتان بحرف U، وإن لزمت ثلاث قلبات تُركّب فوق بعضها
+       في نفس بئر السلم (لا تتوسّع عرضًا) كما في المخططات المرجعية */
+    var coreW = 2 * s.flightW + s.wellW;
     var coreL = run + 2 * s.landing;
+    if (flights >= 3) coreL = run + 2.5 * s.landing;
     return {
       floorHeight: +floorHeight.toFixed(3), risers: n, riser: +riser.toFixed(4),
       riserOk: riser >= s.riserMin - 1e-6 && riser <= s.riserMax + 1e-6,
       tread: s.tread, flights: flights, stepsPerFlight: per,
+      form: (DEF.stairForms && DEF.stairForms[Math.min(3, flights)]) || 'قلبتان (حرف U)',
+      stacked: flights >= 3,
       runLength: +run.toFixed(2), coreW: +coreW.toFixed(2), coreL: +coreL.toFixed(2),
       flightW: s.flightW, landing: s.landing
     };
@@ -165,15 +186,22 @@
   }
 
   /* ---------- كتلة السلم + المصعد ---------- */
-  function coreSize(stair, withElevator, o) {
+  function coreSize(stair, withElevator, o, elevKey) {
     o = o || DEF;
-    var w = stair.coreW, l = stair.coreL;
+    var w = stair.coreW, l = stair.coreL, ev = null;
     if (withElevator) {
-      // المصعد بجوار السلم مع بسطة/ردهة لا تقل عن 1.80 م
-      w = stair.coreW + o.elev.w + 0.20;
-      l = Math.max(stair.coreL, o.elev.d + o.elev.clear);
+      ev = null;
+      for (var i = 0; i < o.elevOptions.length; i++) if (o.elevOptions[i].key === elevKey) ev = o.elevOptions[i];
+      if (!ev) ev = o.elevOptions[1];
+      // المصعد بجوار السلم مع ردهة أمامه لا تقل عن 1.80 م
+      w = stair.coreW + ev.w + 0.20;
+      l = Math.max(stair.coreL, ev.d + o.elev.clear);
     }
-    return { w: +w.toFixed(2), l: +l.toFixed(2), area: +(w * l).toFixed(2), withElevator: !!withElevator };
+    return {
+      w: +w.toFixed(2), l: +l.toFixed(2), area: +(w * l).toFixed(2),
+      withElevator: !!withElevator, elev: ev,
+      note: ev ? (ev.name + ' ' + ev.w + '×' + ev.d + ' م · كابينة ' + ev.cabin) : 'بدون مصعد'
+    };
   }
 
   /* ---------- فحوصات الالتزام ---------- */

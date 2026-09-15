@@ -151,70 +151,55 @@
      3) تجهيز البرنامج: فصل الفراغات المنحوتة (دورات المياه/المخازن)
      ================================================================== */
   function prepareProgram(items, coreSpec, variant) {
-    var primaries = [], carves = [];
-    items.forEach(function (raw) {
+    var primaries = items.map(function (raw) {
       var it = Object.assign({}, raw);
-      it.carves = [];
-      if (it.kind === 'wc') carves.push(it); else primaries.push(it);
-    });
-
-    /* دورة مياه خاصة ضمن الفراغ نفسه */
-    primaries.forEach(function (it) {
-      if (it.bath) {
-        it.carves.push({
-          id: 'bath_' + it.id, name: 'دورة مياه', kind: 'wc', doorFrom: 'room',
-          area: R.DEF.bath.w * R.DEF.bath.l, along: R.DEF.bath.l, deep: R.DEF.bath.w, host: it
-        });
-      }
-    });
-
-    /* إسناد دورات المياه المستقلة لأفضل مضيف */
-    function pickHost(pref) {
-      for (var i = 0; i < pref.length; i++) {
-        for (var j = 0; j < primaries.length; j++) {
-          if (primaries[j].id === pref[i] && primaries[j].carves.length < 2) return primaries[j];
+      it.blocks = [];
+      var parts = P.wetParts(it.wet);
+      if (parts.length) {
+        if (it.wet === 'guest') {
+          /* مغاسل + دورة مياه بكرسي فقط، متلاصقتان في ركن واحد (كما بالمخططات) */
+          it.blocks.push({ at: 't0', parts: parts.map(function (x) { return Object.assign({}, x); }), group: 'guest' });
+        } else if (it.wet === 'suite') {
+          /* دورة مياه متكاملة في ركن وغرفة الملابس في الركن المقابل */
+          it.blocks.push({ at: 't0', parts: [Object.assign({}, parts[0])] });
+          it.blocks.push({ at: 't1', parts: [Object.assign({}, parts[1])] });
+        } else {
+          it.blocks.push({ at: 't0', parts: [Object.assign({}, parts[0])] });
         }
       }
-      var best = null;
-      primaries.forEach(function (p) {
-        if (p.carves.length < 2 && p.kind !== 'core' && (!best || p.target > best.target)) best = p;
-      });
-      return best;
-    }
-    carves.forEach(function (c) {
-      var pref = c.id === 'wc_guest' ? ['entry_sh', 'entry_m', 'dining', 'guest_w'] : ['family', 'dining', 'bed', 'master'];
-      var host = pickHost(pref);
-      if (!host) { primaries.push(c); return; }
-      host.carves.push({
-        id: c.id, name: c.name, kind: 'wc', doorFrom: 'corridor',
-        area: R.DEF.bath.w * R.DEF.bath.l, along: R.DEF.bath.l, deep: R.DEF.bath.w, host: host
-      });
+      it.blockArea = it.blocks.reduce(function (s2, bl) {
+        return s2 + bl.parts.reduce(function (s3, pt2) { return s3 + pt2.w * pt2.d; }, 0);
+      }, 0);
+      return it;
     });
 
     /* الكور */
     if (coreSpec) {
       var coreItem = {
-        id: 'core', name: coreSpec.withElevator ? 'سلم + مصعد + ردهة' : 'بيت السلم',
+        id: 'core', name: coreSpec.withElevator ? 'سلم + مصعد' : 'بيت السلم',
         kind: 'core', zone: 0, color: P.CATALOG.core.color, area: coreSpec.area, target: coreSpec.area,
-        minW: coreSpec.w, fixedW: coreSpec.w, fixedD: coreSpec.l, vent: false, carves: [], core: true,
-        spec: coreSpec
+        minW: coreSpec.w, fixedW: coreSpec.w, fixedD: coreSpec.l, vent: false, blocks: [], blockArea: 0,
+        core: true, spec: coreSpec
       };
       var at = variant.core === 'entry' ? 0 : Math.min(1, primaries.length);
       primaries.splice(at, 0, coreItem);
     }
-
-    /* المساحة المستهدفة تشمل ما سيُنحت منها */
-    primaries.forEach(function (p) {
-      p.carveArea = p.carves.reduce(function (s, c) { return s + c.area; }, 0);
-    });
+    primaries.forEach(function (x) { x.carveArea = x.blockArea || 0; x.carves = x.carves || []; });
     return primaries;
   }
 
   /* ==================================================================
      4) ملء الحلقة
      ================================================================== */
-  function fillRing(rows, items, bands) {
+  function fillRing(rows, items, bands, coreAt) {
     var slots = [], corridors = [], leftovers = [], queue = items.slice(), minW = R.DEF.roomMinWidth;
+    /* موقع الكور المحدد يدويًا: يُحجز في طرف الشريط المطلوب */
+    var coreItem = null;
+    if (coreAt) {
+      for (var ci = 0; ci < queue.length; ci++) {
+        if (queue[ci].core) { coreItem = queue.splice(ci, 1)[0]; break; }
+      }
+    }
 
     var used = {};
 
@@ -224,7 +209,21 @@
         leftovers.push({ band: band, t0: 0, t1: band.length, d0: row.d0, d1: row.d1 });
         return;
       }
-      var t = 0, guard = 0, rowSlots = [];
+      var t = 0, guard = 0, rowSlots = [], limit = band.length;
+      /* حجز موقع الكور المحدد يدويًا */
+      var placeCore = null;
+      if (coreItem && coreAt && band.side === coreAt.side && row.face === 'outer' && roomDepth >= 3.0) {
+        var cw2 = Math.max(coreItem.fixedW, coreItem.target / roomDepth);
+        cw2 = Math.min(cw2, band.length * 0.6);
+        if (coreAt.atStart) {
+          placeCore = { t0: 0, t1: cw2 }; t = cw2;
+        } else {
+          placeCore = { t0: band.length - cw2, t1: band.length }; limit = band.length - cw2;
+        }
+        var cs = { item: coreItem, band: band, row: row, t0: placeCore.t0, t1: placeCore.t1,
+                   d0: row.d0, d1: row.d1, w: cw2, d: roomDepth, innerFace: 'corridor' };
+        slots.push(cs); rowSlots.push(cs); coreItem = null;
+      }
       function widthOf(it) {
         var need = it.target + (it.carveArea || 0);
         var w = it.fixedW ? Math.max(it.fixedW, need / roomDepth) : need / roomDepth;
@@ -234,7 +233,7 @@
         return w;
       }
       while (queue.length && guard++ < 300) {
-        var remain = band.length - t;
+        var remain = limit - t;
         if (remain < minW - 0.01) break;
         /* نأخذ أول فراغ يتسع؛ وإن لم يتسع الأول نبحث عن أقرب فراغ مناسب حفاظًا على الترتيب */
         var pick = -1, w = 0;
@@ -258,20 +257,23 @@
         slots.push(s); rowSlots.push(s); queue.splice(pick, 1); t += w;
       }
       /* معايرة: توزيع البقية على الفراغات المرنة بحد أقصى 40% تمدّد */
-      var left = band.length - t;
+      var left = limit - t;
       if (rowSlots.length && left > 0.05) {
         var flexW = rowSlots.reduce(function (a2, s2) { return a2 + (s2.item.fixedW ? 0 : s2.w); }, 0);
-        var grow = flexW > 0 ? Math.min(left, flexW * 0.40) : 0;
-        var kk = flexW > 0 ? (flexW + grow) / flexW : 1, acc = 0;
+        var grow = flexW > 0 ? Math.min(left, flexW * 0.22) : 0;
+        var kk = flexW > 0 ? (flexW + grow) / flexW : 1;
+        var acc = placeCore && placeCore.t0 === 0 ? placeCore.t1 : 0;
         rowSlots.forEach(function (s2) {
+          if (s2.item.core && placeCore) return;
           if (!s2.item.fixedW) s2.w = s2.w * kk;
           s2.t0 = acc; acc += s2.w; s2.t1 = acc;
         });
-        if (band.length - acc > 0.3) leftovers.push({ band: band, t0: acc, t1: band.length, d0: row.d0, d1: row.d1 });
+        if (limit - acc > 0.3) leftovers.push({ band: band, t0: acc, t1: limit, d0: row.d0, d1: row.d1 });
       } else if (left > 0.3) {
-        leftovers.push({ band: band, t0: t, t1: band.length, d0: row.d0, d1: row.d1 });
+        leftovers.push({ band: band, t0: t, t1: limit, d0: row.d0, d1: row.d1 });
       }
     });
+    if (coreItem) queue.unshift(coreItem);
     slots.forEach(function (s2) {
       var k2 = s2.band.side;
       used[k2] = Math.max(used[k2] || 0, s2.t1);
@@ -290,76 +292,98 @@
      5) النحت داخل الفراغ (دورة مياه / مخزن) — في فضاء (t,d)
      ================================================================== */
   function applyCarves(slot) {
-    var it = slot.item, out = { carves: [], remainder: null, minDim: Math.min(slot.w, slot.d) };
-    var list = (it.carves || []).slice(0, 2);
+    var it = slot.item;
+    var out = { parts: [], minDim: Math.min(slot.w, slot.d), skipped: [] };
     var w = slot.w, dep = slot.d, t0 = slot.t0, t1 = slot.t1;
-    /* النحت دائمًا على الجهة الملاصقة للممر */
     var inner = slot.row && slot.row.face === 'inner';
-    var d0 = inner ? slot.d1 : slot.d0, d1 = inner ? slot.d0 : slot.d1;
+    var d0 = inner ? slot.d1 : slot.d0;                 // جهة الباب/الممر
+    var d1 = inner ? slot.d0 : slot.d1;                 // جهة الواجهة
     var sgn = inner ? -1 : 1;
-    var A = null, Bc = null;
+    var MIN = R.DEF.roomMinWidth;
 
-    /* استراتيجية 1: نحت ركني (2.70 على امتداد الجدار × 1.80 عمقًا)
-       استراتيجية 2: نحت طرفي بكامل عمق الفراغ (1.80 عرضًا × عمق الفراغ) */
-    var freeW = w;
-    list.forEach(function (c, i) {
-      var along = c.along, deep = c.deep, mode = 'corner';
-      if (freeW - along >= 1.10 && dep - deep >= R.DEF.roomMinWidth) {
-        // يتسع النحت الركني كما هو
-      } else if (dep >= 1.75 && freeW - Math.max(1.80, c.area / dep) >= R.DEF.roomMinWidth) {
-        mode = 'end';
-        along = R.clamp(c.area / dep, 1.80, Math.max(1.80, freeW - R.DEF.roomMinWidth));
-        deep = dep;                                   // بكامل عمق الفراغ
-      } else {
-        along = Math.min(c.along, freeW - 1.10);
-        deep = Math.min(c.deep, dep - R.DEF.roomMinWidth);
-        if (along < 1.55 || deep < 1.55) { c.skipped = true; out.skipped = (out.skipped || []).concat([c]); return; }
-        c.reduced = true;
+    /* يحاول إسكان مجموعة في ركن: يعيد {along, deep, parts:[{def,t0,t1}]} */
+    function fitBlock(block, avail) {
+      var want = block.parts.reduce(function (a2, x) { return a2 + x.w; }, 0);
+      var deep = Math.max.apply(null, block.parts.map(function (x) { return x.d; }));
+      var k = 1;
+      if (want > avail - MIN) k = (avail - MIN) / want;                 // تصغير متناسب
+      if (deep > dep - MIN) deep = dep - MIN;
+      if (k < 0.62 || deep < 1.45) {
+        /* لا تتسع المجموعة كاملة: نُبقي أهم جزء فقط (دورة المياه) */
+        var keep = block.parts[block.parts.length - 1];
+        if (block.group === 'guest') keep = block.parts[1] || block.parts[0];
+        var kw = Math.min(keep.w, avail - MIN), kd = Math.min(keep.d, dep - MIN);
+        if (kw < 1.45 || kd < 1.40) return null;
+        return { along: kw, deep: kd, reduced: true,
+                 parts: [{ def: keep, w: kw, d: kd }] };
       }
-      if (mode === 'end') c.fullDepth = true;
-      var rec = { def: c, along: along, deep: deep, mode: mode };
-      if (!A) { A = rec; freeW -= along; }
-      else if (!Bc && (freeW - along) >= 1.10) { Bc = rec; freeW -= along; }
-      else { c.skipped = true; out.skipped = (out.skipped || []).concat([c]); }
-    });
-
-    /* هندسة النحت في فضاء (t,d) */
-    var wa = A ? A.along : 0, wb = Bc ? Bc.along : 0;
-    var da = (A && A.mode === 'corner') ? A.deep : 0;
-    var db = (Bc && Bc.mode === 'corner') ? Bc.deep : 0;
-    if (A) A.rect = A.mode === 'end'
-      ? [t0, t0 + wa, Math.min(slot.d0, slot.d1), Math.max(slot.d0, slot.d1)]
-      : [t0, t0 + wa, Math.min(d0, d0 + sgn * A.deep), Math.max(d0, d0 + sgn * A.deep)];
-    if (Bc) Bc.rect = Bc.mode === 'end'
-      ? [t1 - wb, t1, Math.min(slot.d0, slot.d1), Math.max(slot.d0, slot.d1)]
-      : [t1 - wb, t1, Math.min(d0, d0 + sgn * Bc.deep), Math.max(d0, d0 + sgn * Bc.deep)];
-
-    var rt0 = t0 + (A && A.mode === 'end' ? wa : 0);
-    var rt1 = t1 - (Bc && Bc.mode === 'end' ? wb : 0);
-    var ca = (A && A.mode === 'corner') ? wa : 0;
-    var cb = (Bc && Bc.mode === 'corner') ? wb : 0;
-    out.carves = [A, Bc].filter(Boolean);
-
-    var pts = [];
-    pts.push([rt0 + ca, d0]);
-    pts.push([rt1 - cb, d0]);
-    if (cb > 0) { pts.push([rt1 - cb, d0 + sgn * db]); pts.push([rt1, d0 + sgn * db]); }
-    pts.push([rt1, d1]); pts.push([rt0, d1]);
-    if (ca > 0) { pts.push([rt0, d0 + sgn * da]); pts.push([rt0 + ca, d0 + sgn * da]); }
-    out.remainderTD = pts;
-    out.minDim = Math.min(rt1 - rt0 - ca - cb > 0 ? Math.max(rt1 - rt0 - ca - cb, Math.min(rt1 - rt0, dep - Math.max(da, db))) : rt1 - rt0,
-      dep - Math.max(da, db) > 0.01 ? dep - Math.max(da, db) : dep);
-    out.minDim = Math.max(0.1, Math.min(rt1 - rt0, dep - Math.max(da, db) || dep));
-    if (!out.carves.length) {
-      out.remainderTD = [[t0, slot.d0], [t1, slot.d0], [t1, slot.d1], [t0, slot.d1]];
-      out.minDim = Math.min(w, dep);
-      rt0 = t0; rt1 = t1; ca = 0; cb = 0;
+      var parts = block.parts.map(function (x) {
+        return { def: x, w: x.w * k, d: Math.min(x.d, deep), reduced: k < 0.995 };
+      });
+      return { along: parts.reduce(function (a2, x) { return a2 + x.w; }, 0), deep: deep, parts: parts, reduced: k < 0.995 };
     }
 
+    var A = null, B = null, avail = w;
+    (it.blocks || []).forEach(function (bl) {
+      if (bl.at === 't1' && !B) {
+        var r2 = fitBlock(bl, avail);
+        if (r2) { B = r2; avail -= r2.along; } else out.skipped.push(bl);
+      } else if (!A) {
+        var r1 = fitBlock(bl, avail);
+        if (r1) { A = r1; avail -= r1.along; } else out.skipped.push(bl);
+      } else if (!B) {
+        var r3 = fitBlock(bl, avail);
+        if (r3) { B = r3; avail -= r3.along; } else out.skipped.push(bl);
+      } else out.skipped.push(bl);
+    });
+    out.skipped = out.skipped.map(function (bl) {
+      return { names: bl.parts.map(function (x) { return x.name; }).join(' + '), group: bl.group };
+    });
+
+    var wa = A ? A.along : 0, da = A ? A.deep : 0;
+    var wb = B ? B.along : 0, db = B ? B.deep : 0;
+
+    /* إحداثيات الأجزاء داخل كل مجموعة */
+    function layParts(blk, startT, dir) {
+      if (!blk) return;
+      var cur = startT;
+      blk.parts.forEach(function (pp, i) {
+        var pt0 = dir > 0 ? cur : cur - pp.w;
+        pp.rect = [pt0, pt0 + pp.w, Math.min(d0, d0 + sgn * pp.d), Math.max(d0, d0 + sgn * pp.d)];
+        pp.order = i;
+        pp.host = it;
+        cur = dir > 0 ? cur + pp.w : cur - pp.w;
+      });
+    }
+    layParts(A, t0, 1);
+    layParts(B, t1, -1);
+    if (A) out.parts = out.parts.concat(A.parts);
+    if (B) out.parts = out.parts.concat(B.parts);
+    out.reduced = (A && A.reduced) || (B && B.reduced);
+
+    /* شكل الفراغ المتبقي (حرف L أو U) */
+    var pts = [];
+    if (!wa && !wb) {
+      out.remainderTD = [[t0, slot.d0], [t1, slot.d0], [t1, slot.d1], [t0, slot.d1]];
+      out.minDim = Math.min(w, dep);
+    } else {
+      pts.push([t0 + wa, d0]);
+      pts.push([t1 - wb, d0]);
+      if (wb > 0) { pts.push([t1 - wb, d0 + sgn * db]); pts.push([t1, d0 + sgn * db]); }
+      pts.push([t1, d1]); pts.push([t0, d1]);
+      if (wa > 0) { pts.push([t0, d0 + sgn * da]); pts.push([t0 + wa, d0 + sgn * da]); }
+      out.remainderTD = pts;
+      out.minDim = Math.max(0.1, Math.min(w - wa - wb > MIN ? w : w - Math.min(wa, wb), dep - Math.max(da, db)));
+    }
+    out.roomRectTD = { t0: t0 + wa, t1: t1 - wb, d0: Math.min(d0 + sgn * Math.max(da, db), d1), d1: d1, dir: sgn };
+    /* مستطيل الفرش بإحداثيات نسبية من جدار الباب */
+    out.furnRect = { t0: t0 + wa + 0.06, t1: t1 - wb - 0.06, d0: Math.max(da, db) + 0.06, d1: dep - 0.06 };
+
     /* الباب على الممر بين المنحوتين (بعد الجدار بـ 0.20 م) */
-    var doorT = rt0 + ca + R.DEF.bath.doorOffset;
-    if (doorT + 0.90 > rt1 - cb) doorT = Math.max(rt0 + ca + 0.05, (rt0 + ca + rt1 - cb) / 2 - 0.45);
-    out.doorTD = [[doorT, d0], [Math.min(doorT + 0.90, rt1 - cb - 0.05), d0]];
+    var doorT = t0 + wa + R.DEF.bath.doorOffset;
+    if (doorT + 0.90 > t1 - wb) doorT = Math.max(t0 + wa + 0.05, (t0 + wa + t1 - wb) / 2 - 0.45);
+    out.doorTD = [[doorT, d0], [Math.min(doorT + 0.90, t1 - wb - 0.05), d0]];
+    out.doorSideD = d0;
     return out;
   }
 
@@ -411,8 +435,9 @@
     var availT = slot.w - 0.20, availD = slot.d - 0.20;
     var elevRect = null;
     if (spec && spec.withElevator) {
-      elevRect = [slot.t1 - R.DEF.elev.w - 0.10, slot.t1 - 0.10, slot.d0 + 0.10, slot.d0 + 0.10 + R.DEF.elev.d];
-      availT -= (R.DEF.elev.w + 0.20);
+      var ew = (spec.elev && spec.elev.w) || R.DEF.elev.w, ed = (spec.elev && spec.elev.d) || R.DEF.elev.d;
+      elevRect = [slot.t1 - ew - 0.10, slot.t1 - 0.10, slot.d0 + 0.10, slot.d0 + 0.10 + ed];
+      availT -= (ew + 0.20);
     }
     var sc = Math.min(1, availT / wTotal), scD = Math.min(1, availD / needD);
     for (var i = 0; i < f; i++) {
@@ -444,7 +469,9 @@
     /* البصمة المطلوبة: أقل من (النسبة المسموحة، حيّز الارتداد، حاجة البرنامج) */
     var progNeed = ctx.items.reduce(function (t, i) { return t + (i.area || 0); }, 0);
     progNeed = progNeed * (1 + (ctx.circulationFactor === undefined ? 0.32 : ctx.circulationFactor)) + (ctx.core ? ctx.core.area : 0);
-    if (ctx.fillRatio) progNeed = Infinity;                 // المصمم يريد استغلال كامل النسبة
+    /* استغلال كامل النسبة: نسمح بتمدد البرنامج حتى 1.6 ضعف حاجته فقط،
+       فلا تتضخم الفراغات بلا مبرر، ويذهب الفائض للفناء والأفنية الخارجية */
+    if (ctx.fillRatio) progNeed = progNeed * 1.45;
     var Freq = Math.min(ctx.allowedArea, envArea, Math.max(progNeed, R.DEF.unitMinArea));
 
     var ring = fitEnvelope(B, Freq, corrW, variant, entrySide, ctx.roomDepth || 4.80);
@@ -473,58 +500,116 @@
     var coreArea = ctx.core ? ctx.core.w * Math.min(ctx.core.l, rows[0] ? rows[0].depth : ctx.core.l) : 0;
     var flex = items.filter(function (i) { return !i.core; });
     var sumT = flex.reduce(function (s2, i) { return s2 + i.area + (i.carveArea || 0); }, 0);
-    var k = sumT > 0 ? Math.max(0.45, (capacity - coreArea) / sumT) : 1;
+    var k = sumT > 0 ? R.clamp((capacity - coreArea) / sumT, 0.45, 1.45) : 1;
     flex.forEach(function (i) { i.target = Math.max(R.DEF.roomMinArea, i.area * k); });
 
-    var fill = fillRing(rows, items, ordered);
+    /* موقع الكور المحدد بنقطة على المخطط */
+    var coreAt = null;
+    if (ctx.corePoint) {
+      var lp = frame.toLocal(ctx.corePoint), best = null;
+      ordered.forEach(function (bd) {
+        for (var tt = 0; tt <= bd.length; tt += Math.max(0.5, bd.length / 24)) {
+          var q = bd.point(tt, bd.depth / 2);
+          var dd2 = G.dist(q, lp);
+          if (!best || dd2 < best.d) best = { d: dd2, side: bd.side, t: tt, len: bd.length };
+        }
+      });
+      if (best) coreAt = { side: best.side, t: best.t, atStart: best.t < best.len / 2 };
+    }
+
+    var fill = fillRing(rows, items, ordered, coreAt);
 
     /* ---- بناء الكيانات الهندسية ---- */
     var courtTD = court.degenerate ? null : G.rect(court.x0, court.y0, court.w, court.h);
     var massLocal = G.clipToConvex(G.rect(box.minX, box.minY, box.w, box.h), envLocal) || G.rect(box.minX, box.minY, box.w, box.h);
     var rooms = [], wcs = [], stairDraw = null, skippedBaths = [];
 
+    var windows = [], columns = [], furniture = [];
+
+    function mapTD(band, t0, t1, dA, dB) { return rectTD(band, t0, t1, dA, dB); }
+
     fill.slots.forEach(function (slot) {
       var it = slot.item, band = slot.band;
       var cv = applyCarves(slot);
-      if (cv.skipped && cv.skipped.length) skippedBaths.push(it.name);
+      if (cv.skipped && cv.skipped.length) {
+        cv.skipped.forEach(function (sk) { skippedBaths.push({ room: it.name, what: sk.names }); });
+      }
+      var inner = slot.row && slot.row.face === 'inner';
+      var doorD = inner ? slot.d1 : slot.d0, sgn = inner ? -1 : 1;
+
       var roomLocal = td(band, cv.remainderTD);
       var clipped = G.clipToConvex(roomLocal, massLocal) || roomLocal;
-      var a = G.area(clipped);
+      var a2 = G.area(clipped);
       var ventFac = G.touchLength(clipped, massLocal, 0.12);
       var ventCrt = courtTD ? G.touchLength(clipped, courtTD, 0.12) : 0;
       var room = {
         id: it.id, name: it.name, kind: it.kind, zone: it.zone, color: it.color,
-        target: +(it.target || it.area).toFixed(2), area: +a.toFixed(2),
+        target: +(it.target || it.area).toFixed(2), area: +a2.toFixed(2),
         w: +slot.w.toFixed(2), d: +slot.d.toFixed(2), minDim: +cv.minDim.toFixed(2),
         band: band.side, needsVent: !!it.vent, ventLen: +(ventFac + ventCrt).toFixed(2),
         ventilated: (ventFac + ventCrt) >= 1.0,
         ventSource: ventFac >= 1.0 ? 'واجهة' : (ventCrt >= 1.0 ? 'منور/فناء' : '—'),
-        polyLocal: clipped, poly: frame.polyToWorld(clipped), core: !!it.core,
+        polyLocal: clipped, poly: frame.polyToWorld(clipped), core: !!it.core, unit: it.unit || 0,
         door: { a: frame.toWorld(band.point(cv.doorTD[0][0], cv.doorTD[0][1])), b: frame.toWorld(band.point(cv.doorTD[1][0], cv.doorTD[1][1])) }
       };
       room.issues = R.checkRoom(room);
       rooms.push(room);
 
-      cv.carves.forEach(function (c) {
-        var rct = c.rect, pl = rectTD(band, rct[0], rct[1], rct[2], rct[3]);
-        var clw = G.clipToConvex(pl, massLocal) || pl;
-        var doorAtD0 = (slot.row && slot.row.face === 'inner') ? (c.def.doorFrom === 'room') : (c.def.doorFrom === 'corridor');
-        var fx = fixturesTD(rct, c.def.doorFrom, doorAtD0, !!c.def.fullDepth);
-        wcs.push({
-          id: c.def.id, name: c.def.name, of: it.name, kind: 'wc',
-          w: +(rct[1] - rct[0]).toFixed(2), d: +(rct[3] - rct[2]).toFixed(2),
-          area: +G.area(clw).toFixed(2), reduced: !!c.def.reduced,
-          poly: frame.polyToWorld(clw), polyLocal: clw,
-          fullDepth: !!c.def.fullDepth,
-          fixtures: fx.map(function (f) {
-            return { name: f.name, poly: frame.polyToWorld(rectTD(band, f.rect[0], f.rect[1], f.rect[2], f.rect[3])) };
-          }),
-          door: {
-            a: frame.toWorld(band.point(fx.door[0], fx.door[2])),
-            b: frame.toWorld(band.point(fx.door[1], fx.door[2])),
-            from: c.def.doorFrom
-          }
+      /* ---- فرش الفراغ ---- */
+      if (!it.core && global.Furnish) {
+        var fr = cv.furnRect;
+        global.Furnish.furnish(it.id, { t0: fr.t0, t1: fr.t1, d0: fr.d0, d1: fr.d1 }).forEach(function (f) {
+          furniture.push({
+            kind: f.kind, of: room.name, unit: room.unit,
+            poly: frame.polyToWorld(mapTD(band, f.t0, f.t1, doorD + sgn * f.d0, doorD + sgn * f.d1))
+          });
         });
+      }
+
+      /* ---- نافذة على الواجهة ---- */
+      if (it.vent && slot.w > 1.4) {
+        var ww = R.clamp(slot.w * 0.55, 0.90, 2.40);
+        var wt = (slot.t0 + slot.t1) / 2 - ww / 2;
+        var wd = doorD + sgn * slot.d;
+        windows.push({
+          of: room.name,
+          a: frame.toWorld(band.point(wt, wd)), b: frame.toWorld(band.point(wt + ww, wd)),
+          width: +ww.toFixed(2), onCourt: !!inner
+        });
+      }
+
+      /* ---- الفراغات الرطبة والملابس ---- */
+      cv.parts.forEach(function (pp) {
+        var def = pp.def, rct = pp.rect;
+        var pl = mapTD(band, rct[0], rct[1], rct[2], rct[3]);
+        var clw = G.clipToConvex(pl, massLocal) || pl;
+        var flip = (def.id === 'bath_full' || def.id === 'dress');
+        var depth = pp.d, nrect = { t0: rct[0], t1: rct[1], d0: 0, d1: depth };
+        var fx = global.Furnish ? global.Furnish.furnish(def.id, nrect) : [];
+        var wet = {
+          id: def.id, name: def.name, of: it.name, kind: def.kind, unit: it.unit || 0,
+          w: +(rct[1] - rct[0]).toFixed(2), d: +depth.toFixed(2),
+          area: +G.area(clw).toFixed(2), reduced: !!pp.reduced,
+          poly: frame.polyToWorld(clw), polyLocal: clw, color: def.color,
+          fixtures: fx.map(function (f) {
+            var fa = flip ? depth - f.d1 : f.d0, fb = flip ? depth - f.d0 : f.d1;
+            return { name: f.kind, poly: frame.polyToWorld(mapTD(band, f.t0, f.t1, doorD + sgn * fa, doorD + sgn * fb)) };
+          })
+        };
+        /* الباب: المغاسل من الممر، ودورة مياه الضيافة من المغاسل،
+           والحمام المتكامل والملابس من داخل الفراغ */
+        var dOff = R.DEF.bath.doorOffset, dw = 0.80;
+        if (def.id === 'wash') {
+          wet.door = { a: frame.toWorld(band.point(rct[0] + dOff, doorD)), b: frame.toWorld(band.point(Math.min(rct[0] + dOff + dw, rct[1] - 0.05), doorD)), from: 'ممر' };
+        } else if (def.id === 'wc_guest') {
+          var dm = doorD + sgn * (depth / 2);
+          wet.door = { a: frame.toWorld(band.point(rct[0], dm - 0.0)), b: frame.toWorld(band.point(rct[0], dm)), from: 'المغاسل', side: true,
+                       a2: frame.toWorld(band.point(rct[0], doorD + sgn * (depth * 0.25))), b2: frame.toWorld(band.point(rct[0], doorD + sgn * (depth * 0.25 + 0.75))) };
+        } else {
+          var dd = doorD + sgn * depth;
+          wet.door = { a: frame.toWorld(band.point(rct[0] + dOff, dd)), b: frame.toWorld(band.point(Math.min(rct[0] + dOff + dw, rct[1] - 0.05), dd)), from: 'الفراغ' };
+        }
+        wcs.push(wet);
       });
 
       if (it.core && ctx.stair) {
@@ -533,11 +618,33 @@
           steps: sg.steps.map(function (l) { return [frame.toWorld(band.point(l[0][0], l[0][1])), frame.toWorld(band.point(l[1][0], l[1][1]))]; }),
           flights: sg.flights.map(function (f) { return frame.polyToWorld(rectTD(band, f.rect[0], f.rect[1], f.rect[2], f.rect[3])); }),
           elev: sg.elev ? frame.polyToWorld(rectTD(band, sg.elev[0], sg.elev[1], sg.elev[2], sg.elev[3])) : null,
-          info: ctx.stair
+          info: ctx.stair, spec: ctx.core
         };
       }
     });
 
+    /* ---- الأعمدة على المحاور الإنشائية (تقاطع الجدران) ---- */
+    (function () {
+      var c = R.DEF.column.square / 2;
+      var byBand = {};
+      fill.slots.forEach(function (sl) {
+        var k = sl.band.side + '|' + sl.row.face;
+        (byBand[k] = byBand[k] || { band: sl.band, row: sl.row, ts: [] }).ts.push(sl.t0, sl.t1);
+      });
+      Object.keys(byBand).forEach(function (k) {
+        var g = byBand[k], band = g.band, row = g.row;
+        var seen = {};
+        g.ts.forEach(function (t) {
+          var key = t.toFixed(2);
+          if (seen[key]) return; seen[key] = 1;
+          [row.d0, row.d1].forEach(function (dv) {
+            var pl = rectTD(band, t - c, t + c, dv - c, dv + c);
+            var cl = G.clipToConvex(pl, massLocal);
+            if (cl && G.area(cl) > 0.02) columns.push({ poly: frame.polyToWorld(cl) });
+          });
+        });
+      });
+    })();
     var corridors = fill.corridors.map(function (c) {
       var cl = G.clipToConvex(c.poly, massLocal) || c.poly;
       return { band: c.band.side, poly: frame.polyToWorld(cl), polyLocal: cl, area: +G.area(cl).toFixed(2), width: +c.depth.toFixed(2) };
@@ -547,6 +654,43 @@
       var cl = G.clipToConvex(pl, massLocal) || pl;
       return { poly: frame.polyToWorld(cl), area: +G.area(cl).toFixed(2), band: l.band.side };
     }).filter(function (t) { return t.area > 1.2; });
+
+    /* ---- تحديد الوحدات ومساحاتها ---- */
+    var units = (function () {
+      var map = {};
+      function add(o, a3) {
+        var u = o.unit || 0;
+        (map[u] = map[u] || { unit: u, area: 0, rooms: 0, pts: [] });
+        map[u].area += a3; map[u].rooms++;
+        if (o.poly) map[u].pts = map[u].pts.concat(o.poly);
+      }
+      rooms.forEach(function (r2) { if (!r2.core) add(r2, r2.area); });
+      wcs.forEach(function (w2) { add(w2, w2.area); });
+      var keys = Object.keys(map);
+      var shareCorr = corridors.reduce(function (s2, c2) { return s2 + c2.area; }, 0) / Math.max(1, keys.length);
+      return keys.map(function (k) {
+        var u = map[k];
+        var c2 = u.pts.length ? G.centroid(G.clean(u.pts)) : null;
+        return {
+          unit: +k, rooms: u.rooms,
+          area: +(u.area + shareCorr).toFixed(2),
+          net: +u.area.toFixed(2),
+          label: (+k === 0 ? 'الوحدة' : 'الوحدة ' + k),
+          at: c2 || G.centroid(massLocal) && frame.toWorld(G.centroid(massLocal))
+        };
+      }).sort(function (x, y) { return x.unit - y.unit; });
+    })();
+
+    /* ---- فحص الممرات: لا نهاية مسدودة إلا لدورة مياه أو موزّع نوم ---- */
+    var deadEnds = (function () {
+      var out2 = [];
+      corridors.forEach(function (c2) {
+        var served = rooms.filter(function (r2) { return r2.band === c2.band; }).length +
+          wcs.filter(function (w2) { return true; }).length * 0;
+        if (c2.area > 4 && served === 0) out2.push(c2.band);
+      });
+      return out2;
+    })();
 
     /* ---- المؤشرات والتقييم ---- */
     var roomsArea = rooms.reduce(function (s, r) { return s + r.area; }, 0);
@@ -576,12 +720,21 @@
     else notes.push((court.area >= 20 ? 'فناء داخلي' : 'منور') + ' ' + court.w.toFixed(2) + '×' + court.h.toFixed(2) + ' = ' + court.area.toFixed(1) + ' م²');
     if (yardArea > 2) notes.push('أفنية خارجية (ارتداد إضافي) بمساحة ' + yardArea.toFixed(1) + ' م² حول الكتلة');
     wcs.forEach(function (w) { if (w.reduced) notes.push('دورة مياه ' + w.of + ': ' + w.w + '×' + w.d + ' م (أصغر من 1.80×2.70 القياسية)'); });
-    if (skippedBaths.length) { notes.push('تعذّر إدراج دورة مياه داخل: ' + skippedBaths.join('، ') + ' — زد عمق الشريط أو مساحة الفراغ'); score -= skippedBaths.length * 4; }
+    if (deadEnds.length) { notes.push('ممر بلا فراغات مخدومة في الشريط ' + deadEnds.join('، ') + ' — نهاية مسدودة'); score -= deadEnds.length * 6; }
+    if (skippedBaths.length) {
+      skippedBaths.forEach(function (sk) {
+        var comp = /ملابس/.test(sk.what) ? ' — عُوّض بخزائن ملابس داخل الفراغ' : ' — وسّع الفراغ أو زد عمق الشريط';
+        notes.push('لم تتسع (' + sk.what + ') داخل ' + sk.room + comp);
+      });
+      score -= skippedBaths.filter(function (sk) { return !/ملابس/.test(sk.what); }).length * 5;
+      score -= skippedBaths.filter(function (sk) { return /ملابس/.test(sk.what); }).length * 1.5;
+    }
 
     return {
       key: variant.key, label: variant.label, variant: variant,
       frame: frame, envLocal: envLocal, envelope: envPolyW, box: box,
       rooms: rooms, wcs: wcs, corridors: corridors, terraces: terraces, stair: stairDraw,
+      furniture: furniture, windows: windows, columns: columns, units: units,
       court: court.degenerate ? null : {
         poly: frame.polyToWorld(courtTD), area: +court.area.toFixed(2),
         w: +court.w.toFixed(2), h: +court.h.toFixed(2),
@@ -591,13 +744,14 @@
         return { name: y.name, area: y.area, poly: frame.polyToWorld(G.rect(y.rect[0], y.rect[1], y.rect[2], y.rect[3])) };
       }),
       mass: frame.polyToWorld(massLocal), massLocal: massLocal,
-      unplaced: fill.unplaced,
+      unplaced: fill.unplaced, coreAt: coreAt,
       metrics: {
         envelopeArea: +envArea.toFixed(2), footprint: +footprint.toFixed(2),
         allowedArea: +ctx.allowedArea.toFixed(2), builtArea: +built.toFixed(2),
         roomsArea: +roomsArea.toFixed(2), wcArea: +wcArea.toFixed(2),
         corridorArea: +corrArea.toFixed(2), corridorRatio: +(cr * 100).toFixed(1),
         ventPct: +(ventPct * 100).toFixed(0), violations: viol, courtArea: +(court.area || 0).toFixed(2),
+        units: units.length, deadEnds: deadEnds.length,
         yardArea: +yardArea.toFixed(2), massW: +box.w.toFixed(2), massH: +box.h.toFixed(2),
         required: +Freq.toFixed(2)
       },

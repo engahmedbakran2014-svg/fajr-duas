@@ -6,46 +6,67 @@
   var R = global.Rules;
 
   /* zone: ترتيب المسار الرئيسي  1=ضيافة  2=مشترك  3=أهل البيت  4=نوم  0=خدمي */
+  /* wet:  'guest' = مغاسل + دورة مياه بكرسي فقط (زون الضيافة)
+           'full'  = دورة مياه متكاملة (مغسلة + كرسي + مرشة)
+           'suite' = دورة مياه متكاملة + غرفة ملابس
+     المساحات مستنبطة من المخططات المرجعية                        */
   var CATALOG = {
     /* ---- زون الضيافة ---- */
-    guest_m:    { id: 'guest_m',   name: 'صالون ضيوف (رجال)', zone: 1, area: 28, minW: 3.6, vent: true, bath: true,  kind: 'living',  color: '#c9a227' },
-    guest_w:    { id: 'guest_w',   name: 'صالون نساء',        zone: 1, area: 26, minW: 3.6, vent: true, bath: true,  kind: 'living',  color: '#d9b44a' },
-    entry_m:    { id: 'entry_m',   name: 'مدخل رجال',          zone: 1, area: 7,  minW: 2.1, vent: false, bath: false, kind: 'circulation', color: '#b9b0a0' },
-    entry_sh:   { id: 'entry_sh',  name: 'مدخل مشترك',         zone: 1, area: 8,  minW: 2.1, vent: false, bath: false, kind: 'circulation', color: '#b9b0a0' },
-    wc_guest:   { id: 'wc_guest',  name: 'دورة مياه ضيوف',     zone: 1, area: 4.86, minW: 1.8, vent: false, bath: false, kind: 'wc', color: '#8fb8c9' },
+    guest_m:    { id: 'guest_m',   name: 'مجلس رجال',          zone: 1, area: 35, minW: 4.0, vent: true, wet: 'guest', kind: 'living', color: '#c9a227' },
+    guest_w:    { id: 'guest_w',   name: 'مجلس نساء',          zone: 1, area: 33, minW: 4.0, vent: true, wet: 'guest', kind: 'living', color: '#d9b44a' },
+    entry_m:    { id: 'entry_m',   name: 'مدخل رجال',           zone: 1, area: 8,  minW: 2.1, vent: false, kind: 'circulation', color: '#b9b0a0' },
+    entry_sh:   { id: 'entry_sh',  name: 'مدخل مشترك',          zone: 1, area: 9,  minW: 2.1, vent: false, kind: 'circulation', color: '#b9b0a0' },
+    reception:  { id: 'reception', name: 'بهو استقبال',         zone: 1, area: 18, minW: 2.8, vent: false, kind: 'circulation', color: '#cdc4b4' },
+    buffet:     { id: 'buffet',    name: 'بوفية',               zone: 1, area: 7,  minW: 2.1, vent: false, kind: 'service', color: '#bfae96' },
 
     /* ---- الزون المشترك ---- */
-    dining:     { id: 'dining',    name: 'صالة طعام',          zone: 2, area: 24, minW: 3.4, vent: true, bath: false, kind: 'living', color: '#c7845f' },
+    dining:     { id: 'dining',    name: 'صالة طعام',           zone: 2, area: 26, minW: 3.4, vent: true, kind: 'living', color: '#c7845f' },
 
     /* ---- زون أهل البيت ---- */
-    family:     { id: 'family',    name: 'صالة معيشة',         zone: 3, area: 30, minW: 3.6, vent: true, bath: false, kind: 'living', color: '#7fa86f' },
-    kitchen:    { id: 'kitchen',   name: 'مطبخ',               zone: 3, area: 18, minW: 2.7, vent: true, bath: false, kind: 'service', color: '#6f9ea8' },
-    maid:       { id: 'maid',      name: 'غرفة خادمة',         zone: 3, area: 10, minW: 2.4, vent: true, bath: true,  kind: 'room',   color: '#9c8aa5' },
-    store:      { id: 'store',     name: 'مخزن',               zone: 3, area: 7,  minW: 2.1, vent: false, bath: false, kind: 'service', color: '#a0968a' },
-    laundry:    { id: 'laundry',   name: 'غسيل',               zone: 3, area: 7,  minW: 2.1, vent: true, bath: false, kind: 'service', color: '#94a79c' },
+    family:     { id: 'family',    name: 'صالة معيشة',          zone: 3, area: 32, minW: 3.6, vent: true, kind: 'living', color: '#7fa86f' },
+    kitchen:    { id: 'kitchen',   name: 'مطبخ',                zone: 3, area: 20, minW: 2.7, vent: true, kind: 'service', color: '#6f9ea8' },
+    maid:       { id: 'maid',      name: 'غرفة خادمة',          zone: 3, area: 9,  minW: 2.3, vent: true, wet: 'full', kind: 'room', color: '#9c8aa5' },
+    store:      { id: 'store',     name: 'مخزن',                zone: 3, area: 7,  minW: 2.1, vent: false, kind: 'service', color: '#a0968a' },
+    laundry:    { id: 'laundry',   name: 'غسيل',                zone: 3, area: 7,  minW: 2.1, vent: true, kind: 'service', color: '#94a79c' },
 
     /* ---- زون النوم ---- */
-    master:     { id: 'master',    name: 'غرفة نوم رئيسية',    zone: 4, area: 26, minW: 3.6, vent: true, bath: true,  kind: 'room', color: '#8a7fb5' },
-    bed:        { id: 'bed',       name: 'غرفة نوم',           zone: 4, area: 18, minW: 3.2, vent: true, bath: false, kind: 'room', color: '#9a93c4' },
-    bed_bath:   { id: 'bed_bath',  name: 'غرفة نوم بحمام',     zone: 4, area: 22, minW: 3.4, vent: true, bath: true,  kind: 'room', color: '#9a93c4' },
-    wc_common:  { id: 'wc_common', name: 'دورة مياه مشتركة',   zone: 4, area: 4.86, minW: 1.8, vent: false, bath: false, kind: 'wc', color: '#8fb8c9' },
+    master:     { id: 'master',    name: 'غرفة نوم رئيسية',     zone: 4, area: 24, minW: 3.6, vent: true, wet: 'suite', kind: 'room', color: '#8a7fb5' },
+    bed_bath:   { id: 'bed_bath',  name: 'غرفة نوم بحمام',      zone: 4, area: 20, minW: 3.4, vent: true, wet: 'full', kind: 'room', color: '#9a93c4' },
+    bed:        { id: 'bed',       name: 'غرفة نوم',            zone: 4, area: 18, minW: 3.2, vent: true, kind: 'room', color: '#9a93c4' },
+    wc_common:  { id: 'wc_common', name: 'دورة مياه مشتركة',    zone: 4, area: 4.86, minW: 1.8, vent: false, kind: 'wc', color: '#8fb8c9' },
 
     /* ---- تجاري ---- */
-    shop:       { id: 'shop',      name: 'محل تجاري',          zone: 1, area: 50, minW: 4.0, vent: true, bath: false, kind: 'commercial', color: '#c98f8f' },
+    shop:       { id: 'shop',      name: 'محل تجاري',           zone: 1, area: 50, minW: 4.0, vent: true, kind: 'commercial', color: '#c98f8f' },
 
     /* ---- خدمي ---- */
-    core:       { id: 'core',      name: 'سلم ومصعد',          zone: 0, area: 0,  minW: 2.6, vent: false, bath: false, kind: 'core', color: '#7d8894' },
-    corridor:   { id: 'corridor',  name: 'ممر',                zone: 0, area: 0,  minW: R.DEF.corridorMin, vent: false, bath: false, kind: 'circulation', color: '#ded8cc' },
-    court:      { id: 'court',     name: 'فناء داخلي / منور',  zone: 0, area: 0,  minW: 2.0, vent: false, bath: false, kind: 'court', color: '#cfe3ea' }
+    core:       { id: 'core',      name: 'سلم ومصعد',           zone: 0, area: 0,  minW: 2.6, vent: false, kind: 'core', color: '#7d8894' },
+    corridor:   { id: 'corridor',  name: 'ممر',                 zone: 0, area: 0,  minW: R.DEF.corridorMin, vent: false, kind: 'circulation', color: '#ded8cc' },
+    court:      { id: 'court',     name: 'فناء داخلي / منور',   zone: 0, area: 0,  minW: 2.0, vent: false, kind: 'court', color: '#cfe3ea' }
   };
+
+  /* الفراغات المنحوتة داخل الفراغ الأم (لا تُدرج بقائمة البرنامج) */
+  var WET = {
+    wash:      { id: 'wash',      name: 'مغاسل',            kind: 'wash', color: '#8fb8c9', w: R.DEF.guestWash.w, d: R.DEF.guestWash.d },
+    wc_guest:  { id: 'wc_guest',  name: 'دورة مياه (كرسي)', kind: 'wc',   color: '#8fb8c9', w: R.DEF.guestWC.w,   d: R.DEF.guestWC.d },
+    bath_full: { id: 'bath_full', name: 'دورة مياه',        kind: 'wc',   color: '#8fb8c9', w: R.DEF.bath.l,      d: R.DEF.bath.w },
+    dress:     { id: 'dress',     name: 'ملابس',            kind: 'dress', color: '#bcae9a', w: R.DEF.dress.w,    d: R.DEF.dress.d }
+  };
+
+  /* المنحوتات المطلوبة لكل نوع مجموعة صحية */
+  function wetParts(wet) {
+    if (wet === 'guest') return [WET.wash, WET.wc_guest];        // مغاسل + كرسي فقط
+    if (wet === 'full')  return [WET.bath_full];                 // متكاملة
+    if (wet === 'suite') return [WET.bath_full, WET.dress];      // متكاملة + ملابس
+    return [];
+  }
 
   /* ---------- برامج جاهزة حسب نوع المبنى ---------- */
   var PRESETS = {
-    villa_ground: ['entry_sh', 'guest_m', 'wc_guest', 'guest_w', 'dining', 'family', 'kitchen', 'maid', 'store'],
-    villa_upper:  ['master', 'bed_bath', 'bed', 'bed', 'wc_common', 'family'],
-    apart_unit:   ['entry_sh', 'guest_m', 'dining', 'family', 'kitchen', 'master', 'bed', 'wc_common'],
-    duplex_lower: ['entry_sh', 'guest_m', 'wc_guest', 'dining', 'family', 'kitchen', 'store'],
-    duplex_upper: ['master', 'bed_bath', 'bed', 'wc_common'],
+    villa_ground: ['entry_sh', 'reception', 'guest_m', 'guest_w', 'dining', 'family', 'kitchen', 'maid', 'store'],
+    villa_upper:  ['family', 'master', 'bed_bath', 'bed', 'bed', 'laundry'],
+    apart_unit:   ['entry_sh', 'guest_m', 'dining', 'family', 'kitchen', 'master', 'bed_bath', 'bed'],
+    duplex_lower: ['entry_sh', 'guest_m', 'dining', 'family', 'kitchen', 'store'],
+    duplex_upper: ['family', 'master', 'bed_bath', 'bed'],
     commercial:   ['shop']
   };
 
@@ -100,7 +121,7 @@
   }
 
   global.Program = {
-    CATALOG: CATALOG, PRESETS: PRESETS, make: make, buildList: buildList,
+    CATALOG: CATALOG, WET: WET, PRESETS: PRESETS, wetParts: wetParts, make: make, buildList: buildList,
     scaleToFit: scaleToFit, sortByPath: sortByPath, zoneName: zoneName
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -138,11 +138,21 @@
         </div>
         <div class="grid2">
           <div class="row"><label>منسوب الأرضي عن الطريق</label><input type="number" id="siteLevel" value="0.45" step="0.05" min="0" max="2"></div>
-          <div class="row"><label>مصعد</label><select id="elev"><option value="1">نعم 1.80×1.80</option><option value="0">لا</option></select></div>
+          <div class="row"><label>المصعد</label>
+            <select id="elev">
+              <option value="p8">ركاب 8 أشخاص 1.80×1.80</option>
+              <option value="p6">ركاب 6 أشخاص 1.70×1.70</option>
+              <option value="bed">نقالة/أثاث 1.80×2.40</option>
+              <option value="0">بدون مصعد</option>
+            </select></div>
         </div>
         <div class="grid2">
           <div class="row"><label>مساحة تجارية (م²)</label><input type="number" id="commArea" value="0" step="10" min="0"></div>
           <div class="row"><label>مساحة الوحدة (م²)</label><input type="number" id="unitArea" value="180" step="10" min="60"></div>
+        </div>
+        <div class="row">
+          <button class="btn sm" id="pickCore">تحديد موقع السلم بنقطة على المخطط</button>
+          <button class="btn sm ghost" id="clearCore" style="background:#eef1f4;color:#16202b">إلغاء التحديد</button>
         </div>
         <div id="heightInfo"></div>
       </div>
@@ -208,6 +218,7 @@
 <script src="./js/rules.js"></script>
 <script src="./js/program.js"></script>
 <script src="./js/parking.js"></script>
+<script src="./js/furnish.js"></script>
 <script src="./js/layout.js"></script>
 <script src="./js/draw.js"></script>
 <script src="./js/dxf.js"></script>

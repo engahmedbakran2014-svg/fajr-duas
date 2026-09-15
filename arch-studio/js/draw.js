@@ -171,6 +171,88 @@
     c.fill(); c.restore();
   }
 
+  /* ---------- الفرش ---------- */
+  var FURN = {
+    bed:      { fill: '#ffffff', line: '#5d6670', detail: 'bed' },
+    pillow:   { fill: '#e8eaed', line: '#8d949c' },
+    side:     { fill: '#ffffff', line: '#7b838c' },
+    wardrobe: { fill: '#f2efe9', line: '#6f7push', detail: 'cross' },
+    sofa:     { fill: '#ffffff', line: '#5d6670', detail: 'sofa' },
+    table:    { fill: '#ffffff', line: '#5d6670' },
+    chair:    { fill: '#ffffff', line: '#8d949c' },
+    tv:       { fill: '#dfe3e7', line: '#5d6670' },
+    counter:  { fill: '#eef1f3', line: '#5d6670', detail: 'edge' },
+    sink:     { fill: '#ffffff', line: '#3f7f96', detail: 'oval' },
+    stove:    { fill: '#ffffff', line: '#5d6670', detail: 'burners' },
+    fridge:   { fill: '#f2efe9', line: '#5d6670', detail: 'cross' },
+    machine:  { fill: '#ffffff', line: '#5d6670', detail: 'oval' },
+    shelf:    { fill: '#f2efe9', line: '#8d949c', detail: 'cross' },
+    basin:    { fill: '#ffffff', line: '#3f7f96', detail: 'oval' },
+    wc:       { fill: '#ffffff', line: '#3f7f96', detail: 'wc' },
+    shower:   { fill: '#eaf2f6', line: '#3f7f96', detail: 'shower' }
+  };
+  FURN.wardrobe.line = '#6f787f';
+
+  function drawFurniture(c, v, list) {
+    if (!list) return;
+    list.forEach(function (f) {
+      var sp = FURN[f.kind] || { fill: '#ffffff', line: '#7b838c' };
+      var b = G.bbox(f.poly);
+      if (b.w * v.scale < 3 || b.h * v.scale < 3) return;
+      fillPoly(c, v, f.poly, sp.fill, 0.95);
+      strokePoly(c, v, f.poly, sp.line, 0.9);
+      var cen = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+      var p = v.w2s(cen), w = b.w * v.scale, h = b.h * v.scale;
+      c.save(); c.strokeStyle = sp.line; c.lineWidth = 0.9; c.fillStyle = sp.line;
+      if (sp.detail === 'cross') {
+        var q0 = v.w2s({ x: b.minX, y: b.minY }), q1 = v.w2s({ x: b.maxX, y: b.maxY });
+        c.beginPath(); c.moveTo(q0.x, q0.y); c.lineTo(q1.x, q1.y); c.stroke();
+      } else if (sp.detail === 'oval' && w > 6 && h > 6) {
+        c.beginPath(); c.ellipse(p.x, p.y, w * 0.34, h * 0.34, 0, 0, Math.PI * 2); c.stroke();
+      } else if (sp.detail === 'wc' && w > 5 && h > 5) {
+        c.beginPath(); c.ellipse(p.x, p.y + h * 0.08, w * 0.30, h * 0.30, 0, 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.moveTo(p.x - w * 0.34, p.y - h * 0.40); c.lineTo(p.x + w * 0.34, p.y - h * 0.40); c.stroke();
+      } else if (sp.detail === 'shower' && w > 6 && h > 6) {
+        var s0 = v.w2s({ x: b.minX, y: b.minY }), s1 = v.w2s({ x: b.maxX, y: b.maxY });
+        c.beginPath(); c.moveTo(s0.x, s0.y); c.lineTo(s1.x, s1.y);
+        c.moveTo(s0.x, s1.y); c.lineTo(s1.x, s0.y); c.stroke();
+      } else if (sp.detail === 'sofa' && w > 8 && h > 8) {
+        var in2 = G.offsetUniform(f.poly, Math.min(b.w, b.h) * 0.22);
+        if (in2) strokePoly(c, v, in2, sp.line, 0.7);
+      } else if (sp.detail === 'bed' && h > 10 && w > 10) {
+        var inb = G.offsetUniform(f.poly, Math.min(b.w, b.h) * 0.10);
+        if (inb) strokePoly(c, v, inb, sp.line, 0.6);
+      } else if (sp.detail === 'burners' && w > 8 && h > 8) {
+        for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) {
+          c.beginPath();
+          c.arc(p.x + (i ? 1 : -1) * w * 0.20, p.y + (j ? 1 : -1) * h * 0.20, Math.min(w, h) * 0.13, 0, Math.PI * 2);
+          c.stroke();
+        }
+      }
+      c.restore();
+    });
+  }
+
+  /* ---------- الأعمدة ---------- */
+  function drawColumns(c, v, list) {
+    if (!list) return;
+    list.forEach(function (col) {
+      fillPoly(c, v, col.poly, '#c0392b', 0.95);
+      strokePoly(c, v, col.poly, '#7d1f14', 0.8);
+    });
+  }
+
+  /* ---------- النوافذ ---------- */
+  function drawWindows(c, v, list) {
+    if (!list) return;
+    list.forEach(function (w) {
+      var u = G.norm(G.sub(w.b, w.a)), n = G.perpLeft(u), t = 0.09;
+      line(c, v, G.add(w.a, G.mul(n, -t)), G.add(w.b, G.mul(n, -t)), '#ffffff', 3.4);
+      line(c, v, G.add(w.a, G.mul(n, -t)), G.add(w.b, G.mul(n, -t)), '#2f6fb0', 1.1);
+      line(c, v, G.add(w.a, G.mul(n, t)), G.add(w.b, G.mul(n, t)), '#2f6fb0', 1.1);
+    });
+  }
+
   /* ---------- الدرج ---------- */
   function drawStair(c, v, st) {
     if (!st) return;
@@ -283,19 +365,18 @@
         strokePoly(c, v, r.poly, '#6c7680', 1.1);
       });
       pr.wcs.forEach(function (wc) {
-        fillPoly(c, v, wc.poly, '#8fb8c9', 0.35);
+        fillPoly(c, v, wc.poly, wc.color || '#8fb8c9', wc.kind === 'dress' ? 0.30 : 0.38);
         strokePoly(c, v, wc.poly, '#6c7680', 1);
-        if (L.furniture !== false) {
-          wc.fixtures.forEach(function (f) {
-            fillPoly(c, v, f.poly, '#ffffff', 0.95);
-            strokePoly(c, v, f.poly, '#5f7a88', 1);
-          });
-          door(c, v, wc.door);
-        }
       });
+      if (L.furniture !== false) {
+        pr.wcs.forEach(function (wc) { drawFurniture(c, v, wc.fixtures); });
+        drawFurniture(c, v, pr.furniture);
+      }
+      pr.wcs.forEach(function (wc) { if (L.doors !== false) door(c, v, wc.door); });
       pr.corridors.forEach(function (cr) { strokePoly(c, v, cr.poly, '#b9b0a0', 1, [5, 4]); });
       drawStair(c, v, pr.stair);
       if (L.doors !== false) pr.rooms.forEach(function (r) { if (!r.core) door(c, v, r.door); });
+      if (L.windows !== false) drawWindows(c, v, pr.windows);
 
       /* الجدران الخارجية */
       if (pr.mass && L.walls !== false) {
@@ -306,6 +387,27 @@
         if (inner) { var ip = inner.slice().reverse(); var q0 = v.w2s(ip[0]); c.moveTo(q0.x, q0.y); for (var i2 = 1; i2 < ip.length; i2++) { var q = v.w2s(ip[i2]); c.lineTo(q.x, q.y); } c.closePath(); }
         c.fillStyle = THEME.wall; c.fill('evenodd'); c.restore();
         strokePoly(c, v, pr.mass, '#0f1620', 1.6);
+      }
+      if (L.columns !== false) drawColumns(c, v, pr.columns);
+
+      /* بطاقة الوحدة ومساحتها */
+      if (L.labels !== false && pr.units && pr.units.length) {
+        var mb = G.bbox(pr.mass);
+        pr.units.forEach(function (u, ui) {
+          if (!u.at) return;
+          var anchor = pr.units.length > 1 ? u.at : { x: (mb.minX + mb.maxX) / 2, y: mb.maxY };
+          var p = v.w2s(anchor);
+          if (pr.units.length === 1) p.y += 20;   // داخل الكتلة لا فوق خط الأبعاد
+          c.save();
+          c.font = '700 12px "Tajawal",Arial'; c.textAlign = 'center'; c.direction = 'rtl';
+          var txt = u.label + ' — ' + u.area.toFixed(1) + ' م²';
+          var tw = c.measureText(txt).width + 16;
+          c.fillStyle = 'rgba(255,255,255,0.92)'; c.strokeStyle = '#b4802e'; c.lineWidth = 1.4;
+          if (c.roundRect) { c.beginPath(); c.roundRect(p.x - tw / 2, p.y - 12, tw, 22, 6); c.fill(); c.stroke(); }
+          else { c.fillRect(p.x - tw / 2, p.y - 12, tw, 22); c.strokeRect(p.x - tw / 2, p.y - 12, tw, 22); }
+          c.fillStyle = '#8d6220'; c.fillText(txt, p.x, p.y + 3);
+          c.restore();
+        });
       }
 
       /* المسميات */
@@ -321,7 +423,9 @@
         if (pr.court) fitLabel(c, v, pr.court.poly, pr.court.type,
           pr.court.w + '×' + pr.court.h + ' = ' + pr.court.area + ' م²', '#2f5a6b');
         pr.corridors.forEach(function (cr) {
-          if (cr.area > 5) fitLabel(c, v, cr.poly, 'ممر ' + cr.width + ' م', null, '#7a7264');
+          var cb = G.bbox(cr.poly);
+          if (cr.area > 5 && Math.min(cb.w, cb.h) * v.scale > 15)
+            fitLabel(c, v, cr.poly, 'ممر ' + cr.width + ' م', null, '#7a7264');
         });
       }
     }

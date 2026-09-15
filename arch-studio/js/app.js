@@ -14,12 +14,13 @@
     parking: { enabled: true, type: 'perp', angle: 45, optimize: true },
     parkingResult: null, parkingRequired: null,
     bldType: 'villa', floors: 2, unitsPerFloor: 1, hGround: 4.5, hTypical: 3.3,
-    hvac: false, siteLevel: 0.45, elevator: true, commArea: 0, unitArea: 180,
+    hvac: false, siteLevel: 0.45, elevator: true, elevKey: 'p8', corePoint: null, pickMode: false,
+    commArea: 0, unitArea: 180,
     heights: null, stairs: [], core: null,
     programs: {}, activeFloor: 0,
     corrW: 1.30, roomDepth: 4.8, wallMode: 'auto', riser: 0.16,
     proposals: [], chosen: 0,
-    layers: { context: true, setback: true, projection: true, parking: true, floor: true, walls: true, labels: true, dims: true, doors: true, furniture: true, yards: true },
+    layers: { context: true, setback: true, projection: true, parking: true, floor: true, walls: true, labels: true, dims: true, doors: true, furniture: true, windows: true, columns: true, yards: true },
     messages: []
   };
 
@@ -49,7 +50,8 @@
     S.hTypical = num('hTypical', 3.3);
     S.hvac = $('hvac').checked;
     S.siteLevel = num('siteLevel', 0.45);
-    S.elevator = $('elev').value === '1';
+    S.elevKey = $('elev').value;
+    S.elevator = S.elevKey !== '0';
     S.commArea = num('commArea', 0);
     S.unitArea = num('unitArea', 180);
     S.corrW = Math.max(R.DEF.corridorMin, num('corrW', 1.3));
@@ -217,14 +219,14 @@
     var f = activeFloorInfo();
     var env = S.activeFloor === 0 ? S.envelope : (S.projection || S.envelope);
     var stair = S.stairs[S.activeFloor] || R.stairDesign(f.height);
-    S.core = R.coreSize(stair, S.elevator && (S.floors > 1));
+    S.core = R.coreSize(stair, S.elevator && (S.floors > 1), null, S.elevKey);
     var items = itemsFor(S.activeFloor);
     if (!items.length) { S.proposals = []; return; }
     S.proposals = LE.generate({
       envelope: env, allowedArea: S.allowedArea, items: items,
       core: S.floors > 1 ? S.core : null, stair: stair,
       entrySide: entrySideFor(env), corridorWidth: S.corrW,
-      roomDepth: S.roomDepth, fillRatio: S.fillRatio
+      roomDepth: S.roomDepth, fillRatio: S.fillRatio, corePoint: S.corePoint
     }, 8);
     S.chosen = 0;
   }
@@ -346,7 +348,12 @@
     kv(h, 'ارتفاع المبنى الكلي', S.heights.totalHeight.toFixed(2) + ' م');
     kv(h, 'درج المدخل', S.entranceSteps.steps + ' درجة (منسوب ' + S.siteLevel.toFixed(2) + ' م)');
     kv(h, 'عرض القلبة / النايم', R.DEF.stair.flightW.toFixed(2) + ' م / ' + R.DEF.stair.tread.toFixed(2) + ' م');
-    if (S.core) kv(h, 'كتلة السلم والمصعد', S.core.w + ' × ' + S.core.l + ' م = ' + S.core.area + ' م²');
+    if (S.core) {
+      kv(h, 'كتلة السلم والمصعد', S.core.w + ' × ' + S.core.l + ' م = ' + S.core.area + ' م²');
+      kv(h, 'شكل السلم', (S.stairs[S.activeFloor] || S.stairs[0]).form);
+      kv(h, 'المصعد', S.core.note);
+      kv(h, 'موقع السلم', S.corePoint ? 'محدّد يدويًا على المخطط' : 'تلقائي حسب المقترح');
+    }
     h.push('</div>');
 
     if (p) {
@@ -361,15 +368,27 @@
       });
       p.wcs.forEach(function (w) {
         tot += w.area;
-        h.push('<tr><td style="text-align:right">دورة مياه — ' + w.of + '</td><td>' + w.area.toFixed(2) + '</td><td>' + w.w + '×' + w.d +
-          '</td><td>' + Math.min(w.w, w.d).toFixed(2) + '</td><td>—</td><td style="text-align:right">' +
-          (w.reduced ? 'أصغر من 1.80×2.70' : 'مطابق 1.80×2.70 · مغسلة/كرسي/مرشة 0.90 م') + '</td></tr>');
+        var desc = w.id === 'wash' ? ('مغاسل خارجية — ' + w.fixtures.length + ' مغسلة')
+          : w.id === 'wc_guest' ? 'كرسي فقط (فراغ ضيافة)'
+          : w.id === 'dress' ? 'غرفة ملابس'
+          : (w.reduced ? 'أصغر من 1.80×2.70' : 'متكاملة: مغسلة/كرسي/مرشة بمقياس 0.90 م');
+        h.push('<tr><td style="text-align:right">' + w.name + ' — ' + w.of + '</td><td>' + w.area.toFixed(2) + '</td><td>' + w.w + '×' + w.d +
+          '</td><td>' + Math.min(w.w, w.d).toFixed(2) + '</td><td>—</td><td style="text-align:right">' + desc + '</td></tr>');
       });
       p.corridors.forEach(function (c) { tot += c.area; });
       h.push('<tr><th style="text-align:right">الممرات</th><th>' + p.metrics.corridorArea + '</th><th colspan="4">' + p.metrics.corridorRatio + '% من المسطح</th></tr>');
       h.push('<tr><th style="text-align:right">الإجمالي المبني</th><th>' + p.metrics.builtArea + '</th><th colspan="4"></th></tr>');
       h.push('</table>');
 
+      if (p.units && p.units.length) {
+        h.push('<h3>الوحدات ومساحاتها</h3><table class="t"><tr><th>الوحدة</th><th>عدد الفراغات</th><th>المساحة الصافية</th><th>مع نصيبها من الحركة</th><th>مطابقة الحد الأدنى 60 م²</th></tr>');
+        p.units.forEach(function (u) {
+          h.push('<tr><td>' + u.label + '</td><td>' + u.rooms + '</td><td>' + u.net.toFixed(2) + ' م²</td><td><b>' + u.area.toFixed(2) + ' م²</b></td><td style="color:' +
+            (u.area >= R.DEF.unitMinArea ? '#3a7d54' : '#b02a2a') + '">' + (u.area >= R.DEF.unitMinArea ? 'مطابق' : 'غير مطابق') + '</td></tr>');
+        });
+        h.push('</table>');
+      }
+      h.push('<h3>المجموعات الصحية</h3><div class="hint">زون الضيافة: مغاسل خارجية + دورة مياه بكرسي فقط (بلا فرش مكتمل). الفراغات الخاصة: دورة مياه متكاملة (مغسلة + كرسي + مرشة) بمقياس 0.90 م على الضلع الأطول.</div>');
       h.push('<h3>مطابقة الاشتراطات</h3><ul class="chk">');
       chk(h, S.setbacks.every(function (v, i) {
         return S.edgeDefs[i].type === 'neighbor' ? v >= R.DEF.neighborSetback - 1e-6 : v >= R.DEF.streetMin - 1e-6;
@@ -384,6 +403,15 @@
       chk(h, S.stairs.every(function (s) { return s.riserOk && s.stepsPerFlight <= 14; }), 'السلم: القائم 0.15–0.16 م ولا يزيد عن 14 درجة في القلبة');
       chk(h, !S.elevator || S.core.w >= R.DEF.elev.w, 'المصعد 1.80×1.80 م مع خلوص 1.80 م');
       chk(h, p.metrics.builtArea >= R.DEF.unitMinArea, 'أقل مساحة للوحدة السكنية 60 م²');
+      chk(h, !p.metrics.deadEnds, 'لا توجد ممرات بنهاية مسدودة');
+      var privRooms = p.rooms.filter(function (r) { return r.kind === 'room'; });
+      var privOk = privRooms.every(function (r) {
+        return P.CATALOG[r.id] && !P.CATALOG[r.id].wet ? true : p.wcs.some(function (w) { return w.of === r.name && w.id === 'bath_full'; });
+      });
+      chk(h, privOk, 'الفراغات الخاصة (غرف النوم/الخادمة) بدورات مياه متكاملة');
+      var guestOk = p.rooms.filter(function (r) { return P.CATALOG[r.id] && P.CATALOG[r.id].wet === 'guest'; })
+        .every(function (r) { return p.wcs.some(function (w) { return w.of === r.name && w.id === 'wc_guest'; }); });
+      chk(h, guestOk, 'فراغات الضيافة بمغاسل خارجية ودورة مياه بكرسي فقط');
       chk(h, !p.unplaced.length, p.unplaced.length ? 'فراغات لم تُوزّع: ' + p.unplaced.map(function (u) { return u.name; }).join('، ') : 'كل فراغات البرنامج موزّعة');
       h.push('</ul>');
 
@@ -495,7 +523,7 @@
     var names = {
       context: 'الشوارع/الجار', setback: 'الارتدادات', projection: 'البروز', parking: 'المواقف',
       floor: 'الدور', walls: 'الجدران', labels: 'المسميات', dims: 'الأبعاد', doors: 'الأبواب',
-      furniture: 'الأثاث', yards: 'الأفنية'
+      furniture: 'الأثاث', windows: 'النوافذ', columns: 'الأعمدة', yards: 'الأفنية'
     };
     var box = $('layers'); box.innerHTML = '';
     Object.keys(names).forEach(function (k) {
@@ -520,7 +548,10 @@
       '<span class="pill">ارتفاع المبنى ' + S.heights.totalHeight.toFixed(2) + ' م</span>' +
       '<span class="pill">المتكرر ' + S.heights.typicalHeight.toFixed(2) + ' م</span>' +
       '<span class="pill">جدار ' + (wallThicknessFor(f) * 100).toFixed(0) + ' سم</span>' +
-      '<span class="pill">درج المدخل ' + S.entranceSteps.steps + ' درجة</span>';
+      '<span class="pill">درج المدخل ' + S.entranceSteps.steps + ' درجة</span>' +
+      '<span class="pill">' + (S.stairs[S.activeFloor] || S.stairs[0]).form + '</span>' +
+      (S.core ? '<span class="pill">' + S.core.note + '</span>' : '') +
+      (S.corePoint ? '<span class="pill ok">موقع السلم محدّد يدويًا</span>' : '');
   }
 
   /* ============================================================
@@ -637,13 +668,30 @@
     $('btnReport').onclick = function () { $('report').classList.toggle('on'); };
     $('btnPng').onclick = exportPNG;
     $('btnDxf').onclick = exportDXF;
+    $('pickCore').onclick = function () {
+      S.pickMode = true; cv.style.cursor = 'crosshair';
+      this.textContent = 'انقر على المخطط لتحديد الموقع…';
+    };
+    $('clearCore').onclick = function () {
+      S.corePoint = null; S.pickMode = false; cv.style.cursor = '';
+      $('pickCore').textContent = 'تحديد موقع السلم بنقطة على المخطط';
+      refresh(false);
+    };
     $('zFit').onclick = function () { view.fit(S.plot, 28, 5.0); draw(); };
     $('zIn').onclick = function () { zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, 1.25); };
     $('zOut').onclick = function () { zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, 0.8); };
 
     /* تحريك وتكبير */
     var drag = null;
-    cv.addEventListener('mousedown', function (e) { drag = { x: e.offsetX, y: e.offsetY, ox: view.ox, oy: view.oy }; cv.classList.add('drag'); });
+    cv.addEventListener('click', function (e) {
+      if (!S.pickMode) return;
+      S.corePoint = view.s2w({ x: e.offsetX, y: e.offsetY });
+      S.pickMode = false; cv.style.cursor = '';
+      $('pickCore').textContent = 'تحديد موقع السلم بنقطة على المخطط';
+      refresh(false);
+    });
+    cv.addEventListener('mousedown', function (e) {
+      if (S.pickMode) return; drag = { x: e.offsetX, y: e.offsetY, ox: view.ox, oy: view.oy }; cv.classList.add('drag'); });
     window.addEventListener('mouseup', function () { drag = null; cv.classList.remove('drag'); });
     cv.addEventListener('mousemove', function (e) {
       if (!drag) return;

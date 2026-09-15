@@ -20,6 +20,7 @@
   <button class="btn" id="btnGen"><span class="l">توليد المقترحات</span><span class="s">توليد</span></button>
   <button class="btn ghost" id="btnReport">التقرير</button>
   <button class="btn ghost" id="btnPng"><span class="l">تصدير صورة PNG</span><span class="s">PNG</span></button>
+  <button class="btn ghost" id="btnSheet"><span class="l">لوحة تنفيذية</span><span class="s">لوحة</span></button>
   <button class="btn ghost" id="btnDxf"><span class="l">تصدير AutoCAD DXF</span><span class="s">DXF</span></button>
 </header>
 
@@ -55,6 +56,18 @@
           <label>شبكة الرسم</label>
           <select id="gridSize"><option value="1">1 متر</option><option value="2">2 متر</option><option value="0.5">0.5 متر</option></select>
         </div>
+        <div class="row" style="border-top:1px solid var(--line);padding-top:8px;margin-top:4px">
+          <input type="checkbox" id="subdivOn"><label for="subdivOn" style="flex:1"><b>تقسيم الأرض إلى قطع مستقلة</b> (فلل منفصلة)</label>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>عدد القطع</label><input type="number" id="subdivCount" value="2" min="2" max="8" step="1"></div>
+          <div class="row"><input type="checkbox" id="subdivAttached"><label for="subdivAttached" style="flex:1">ملاصقة (بلا ارتداد على الحد المشترك)</label></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>أقل مساحة قطعة</label><input type="number" id="lotMinArea" value="200" min="50" step="10"></div>
+          <div class="row"><label>أقل واجهة</label><input type="number" id="lotMinFront" value="10" min="5" step="0.5"></div>
+        </div>
+        <div id="lotBar" class="row" style="display:none"></div>
         <div id="plotInfo" class="hint"></div>
       </div>
     </details>
@@ -65,7 +78,7 @@
         <div class="hint">حدّد نوع كل ضلع من أضلاع الأرض: شارع (مع عرضه) أو جار. ارتداد الشارع = العرض ÷ 5 (لا يقل عن 3 م ولا يزيد عن 6 م)، وارتداد الجار 2 م.</div>
         <div class="tscroll">
           <table class="t" id="edgeTable">
-            <thead><tr><th>الضلع</th><th>الطول</th><th>النوع</th><th>عرض الشارع</th><th>اسم/وصف</th><th>مواقف</th><th>ارتداد إضافي</th></tr></thead>
+            <thead><tr><th>الضلع</th><th>الطول</th><th>النوع</th><th>عرض الشارع</th><th>اسم/وصف</th><th>مواقف</th><th>صامت</th><th>ارتداد إضافي</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -94,6 +107,14 @@
         <div class="row">
           <input type="checkbox" id="fillRatio">
           <label for="fillRatio" style="flex:1">استغلال كامل نسبة البناء (بدل تحجيم الكتلة على البرنامج)</label>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>اسم المشروع</label><input type="text" id="prjName" value="مشروع سكني"></div>
+          <div class="row"><label>المالك</label><input type="text" id="prjOwner" value=""></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>الموقع</label><input type="text" id="prjSite" value=""></div>
+          <div class="row"><label>مقاس اللوحة</label><select id="sheetSize"><option>A3</option><option>A2</option><option>A1</option></select></div>
         </div>
         <div id="setbackInfo"></div>
       </div>
@@ -179,6 +200,27 @@
           <input type="checkbox" id="optYard"><label for="optYard" style="flex:1">حوش داخلي</label>
           <input type="checkbox" id="optTerrace"><label for="optTerrace" style="flex:1">سطح جلسات</label>
         </div>
+        <div class="grid2">
+          <div class="row"><label>نمط المدخل</label>
+            <select id="entryPattern">
+              <option value="right-majlis">المدخل موزّع — مجلس يمينًا ودورة مياه يسارًا</option>
+              <option value="entry-hub">دورة المياه على المدخل مباشرة</option>
+              <option value="majlis-dining">دورة المياه بين المجلس وصالة الطعام</option>
+            </select></div>
+          <div class="row"><label>نمط وحدات العمارة</label>
+            <select id="unitPattern">
+              <option value="mirror">متعاكسة (المجاورة مرآة)</option>
+              <option value="repeat">مكررة كما هي</option>
+            </select></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><input type="checkbox" id="optFence" checked><label for="optFence" style="flex:1">سور وباب كراج</label></div>
+          <div class="row"><label>باب الكراج</label><select id="gateCars"><option value="1">موقف 3.20 م</option><option value="2" selected>موقفان 6.00 م</option></select></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>ملحق أرضي ملاصق %</label><input type="number" id="annexRatio" value="0" min="0" max="10" step="1"></div>
+          <div class="row"><label>على الضلع</label><select id="annexEdge"></select></div>
+        </div>
         <div class="row">
           <label>نمط الفلل المتعددة</label>
           <select id="villaPattern">
@@ -203,7 +245,7 @@
         </div>
         <div class="tscroll">
           <table class="t" id="progTable">
-            <thead><tr><th>الفراغ</th><th>المساحة م²</th><th>أقل عرض</th><th>د.مياه</th><th>تهوية</th><th></th></tr></thead>
+            <thead><tr><th>الفراغ</th><th>المساحة م²</th><th>عرض يدوي</th><th>عمق يدوي</th><th>د.مياه</th><th>تهوية</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -274,9 +316,11 @@
 <script src="./js/program.js"></script>
 <script src="./js/parking.js"></script>
 <script src="./js/furnish.js"></script>
+<script src="./js/subdivide.js"></script>
 <script src="./js/zoning.js"></script>
 <script src="./js/layout.js"></script>
 <script src="./js/draw.js"></script>
+<script src="./js/sheet.js"></script>
 <script src="./js/dxf.js"></script>
 <script src="./js/zip.js"></script>
 <script src="./js/app.js"></script>

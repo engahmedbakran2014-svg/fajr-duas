@@ -66,8 +66,11 @@
     partitionIn: 0.20,
     column: { w: 0.30, d: 0.60, square: 0.30 },
 
-    /* البروز */
+    /* البروز والملحق الأرضي والسور */
     projection: 1.25,
+    annexRatioMax: 0.10,        // ملحق أرضي ملاصق للسور 1–10% من مساحة الأرض
+    annexDepthMin: 2.50, annexDepthMax: 6.00,
+    fence: { height: 2.80, thick: 0.25, gate1: 3.20, gate2: 6.00, pedGate: 1.20 },
     commercialModule: 50
   };
 
@@ -105,7 +108,14 @@
      الشرط الأساسي عرض الشارع، ويُزاد لتحقيق المواقف أو برغبة المصمم */
   function edgeSetback(edge, parking, o) {
     o = o || DEF;
-    var res = { base: 0, parking: 0, extra: edge.extra || 0, value: 0, governing: '' };
+    var res = { base: 0, parking: 0, extra: edge.extra || 0, value: 0, governing: '', blind: !!edge.blind };
+    if (edge.blind) {
+      /* بناء صامت ملاصق للجار: بلا ارتداد وبلا فتحات */
+      res.base = 0;
+      res.governing = 'بناء صامت ملاصق (بلا ارتداد ولا فتحات)';
+      res.value = res.extra;
+      return res;
+    }
     if (edge.type === 'neighbor') {
       res.base = o.neighborSetback;
       res.governing = 'جار (2.00 م)';

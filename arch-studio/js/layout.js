@@ -305,8 +305,9 @@
           bl.parts.forEach(function (pp) { strip = Math.max(strip, pp.w); });
         });
         /* العرض الصافي يُقرَّب، ثم يُضاف نصفا الجدار الداخلي وعرض الشريط الرطب */
-        w = Math.max(P.snapWidth(w), it.minW || minW, minW) + R.DEF.partitionIn + strip;
-        return w;
+        w = Math.max(P.snapWidth(w), it.minW || minW, minW);
+        if (it.maxW) w = Math.min(w, it.maxW);                    // لا يتجاوز البعد المُدخل
+        return w + R.DEF.partitionIn + strip;
       }
       while (queue.length && guard++ < 300) {
         var remain = limit - t;
@@ -317,6 +318,7 @@
           var cand = queue[qi];
           if (cand.core && roomDepth < 3.0) continue;
           if ((cand.minDepth || 0) > roomDepth + 0.06) continue;   // عمق الشريط لا يناسب هذا الفراغ
+          if (cand.maxDepth && roomDepth > cand.maxDepth + 0.06) continue;   // أعمق من البعد المُدخل
           var cw = widthOf(cand);
           if (cw <= remain + 0.01) { pick = qi; w = cw; break; }
           if (qi === 0 && remain >= Math.max(cand.minW || minW, minW) * 1.15 && !cand.fixedW) {
@@ -349,6 +351,8 @@
             if (!pick2 || ratio < pick2.r) pick2 = { s: s2, r: ratio };
           });
           if (!pick2 || pick2.r > 1.55) break;
+          var mx = pick2.s.item.maxW;
+          if (mx && pick2.s.w - R.DEF.partitionIn >= mx - 0.02) { growable.splice(growable.indexOf(pick2.s), 1); continue; }
           pick2.s.w += 0.5; rem -= 0.5;
         }
         if (rem > 0.02 && rem < 0.62 && !queue.length) {
@@ -619,7 +623,7 @@
     var massLocal = G.clipToConvex(G.rect(box.minX, box.minY, box.w, box.h), envLocal) || G.rect(box.minX, box.minY, box.w, box.h);
     var rooms = [], wcs = [], stairDraw = null, skippedBaths = [];
 
-    var windows = [], columns = [], furniture = [];
+    var windows = [], columns = [], furniture = [], doorSchedule = [], windowSchedule = [];
 
     function mapTD(band, t0, t1, dA, dB) { return rectTD(band, t0, t1, dA, dB); }
 
@@ -649,8 +653,9 @@
         grossW: +Math.abs(rr.t1 - rr.t0).toFixed(2), grossD: +slot.d.toFixed(2),
         minDim: +Math.min(net ? net.w : cv.minDim, net ? net.d : slot.d).toFixed(2),
         band: band.side, needsVent: !!it.vent, ventLen: +(ventFac + ventCrt).toFixed(2),
-        ventilated: (ventFac + ventCrt) >= 1.0,
-        ventSource: ventFac >= 1.0 ? 'واجهة' : (ventCrt >= 1.0 ? 'منور/فناء' : '—'),
+        ventilated: blindHere ? (ventCrt >= 1.0) : ((ventFac + ventCrt) >= 1.0),
+        ventSource: blindHere ? (ventCrt >= 1.0 ? 'منور/فناء' : 'جدار صامت') : (ventFac >= 1.0 ? 'واجهة' : (ventCrt >= 1.0 ? 'منور/فناء' : '—')),
+        blindFace: blindHere,
         polyLocal: clipped, poly: frame.polyToWorld(clipped), core: !!it.core, unit: it.unit || 0,
         open: !!it.open,
         door: it.open ? null : { a: frame.toWorld(band.point(cv.doorTD[0][0], cv.doorTD[0][1])), b: frame.toWorld(band.point(cv.doorTD[1][0], cv.doorTD[1][1])) }
@@ -676,8 +681,16 @@
         });
       }
 
-      /* ---- نافذة على الواجهة ---- */
-      if (it.vent && slot.w > 1.4) {
+      /* ---- نافذة على الواجهة (لا تُفتح على جدار صامت) ---- */
+      var blindHere = false;
+      if (ctx.blindLines && ctx.blindLines.length) {
+        var wmid = frame.toWorld(band.point((slot.t0 + slot.t1) / 2, doorD + sgn * slot.d));
+        ctx.blindLines.forEach(function (bl) {
+          var d3 = Math.abs((wmid.x - bl.p.x) * bl.n.x + (wmid.y - bl.p.y) * bl.n.y);
+          if (d3 < 0.45) blindHere = true;
+        });
+      }
+      if (it.vent && slot.w > 1.4 && !blindHere) {
         var ww = R.clamp(slot.w * 0.55, 0.90, 2.40);
         var wt = (slot.t0 + slot.t1) / 2 - ww / 2;
         var wd = doorD + sgn * slot.d;
@@ -745,6 +758,43 @@
       }
     });
 
+    /* ---- محاور إنشائية للشبكة (حروف وأرقام) ---- */
+    var axes = { x: [], y: [] };
+    (function () {
+      var tolX = {}, tolY = {};
+      function addAx(arr, v, map) {
+        var k = v.toFixed(1);
+        if (map[k]) return; map[k] = 1; arr.push(+v.toFixed(2));
+      }
+      var bb = G.bbox(massLocal);
+      addAx(axes.x, bb.minX, tolX); addAx(axes.x, bb.maxX, tolX);
+      addAx(axes.y, bb.minY, tolY); addAx(axes.y, bb.maxY, tolY);
+      fill.slots.forEach(function (sl) {
+        [sl.t0, sl.t1].forEach(function (t) {
+          var q = sl.band.point(t, sl.row.d1);
+          if (Math.abs(sl.band.point(t, sl.row.d0).x - q.x) < 0.02) addAx(axes.x, q.x, tolX);
+          else addAx(axes.y, q.y, tolY);
+        });
+      });
+      if (courtTD) {
+        addAx(axes.x, court.x0, tolX); addAx(axes.x, court.x1, tolX);
+        addAx(axes.y, court.y0, tolY); addAx(axes.y, court.y1, tolY);
+      }
+      axes.x.sort(function (a, b) { return a - b; });
+      axes.y.sort(function (a, b) { return a - b; });
+      /* دمج المحاور المتقاربة */
+      function merge(arr) { var o = []; arr.forEach(function (v) { if (!o.length || v - o[o.length - 1] > 0.9) o.push(v); }); return o; }
+      axes.x = merge(axes.x); axes.y = merge(axes.y);
+      axes.world = {
+        x: axes.x.map(function (v, i) {
+          return { label: String.fromCharCode(65 + i), a: frame.toWorld({ x: v, y: bb.minY }), b: frame.toWorld({ x: v, y: bb.maxY }) };
+        }),
+        y: axes.y.map(function (v, i) {
+          return { label: String(i + 1), a: frame.toWorld({ x: bb.minX, y: v }), b: frame.toWorld({ x: bb.maxX, y: v }) };
+        })
+      };
+    })();
+
     /* ---- الأعمدة على المحاور الإنشائية (تقاطع الجدران) ---- */
     (function () {
       var c = R.DEF.column.square / 2;
@@ -776,6 +826,38 @@
       var cl = G.clipToConvex(pl, massLocal) || pl;
       return { poly: frame.polyToWorld(cl), area: +G.area(cl).toFixed(2), band: l.band.side };
     }).filter(function (t) { return t.area > 1.2; });
+
+    /* ---- ترقيم الأبواب والنوافذ وجداولها ---- */
+    (function () {
+      var dTypes = {}, wTypes = {}, dn = 0, wn = 0;
+      function dKey(w2, h2) { return w2.toFixed(2) + 'x' + h2.toFixed(2); }
+      rooms.forEach(function (r2) {
+        if (!r2.door) return;
+        var dw = +G.dist(r2.door.a, r2.door.b).toFixed(2);
+        var dh = r2.kind === 'core' ? 2.10 : 2.10;
+        var k = dKey(dw, dh);
+        if (!dTypes[k]) { dTypes[k] = { code: 'D' + (++dn), w: dw, h: dh, count: 0, use: [] }; }
+        dTypes[k].count++; if (dTypes[k].use.indexOf(r2.name) < 0) dTypes[k].use.push(r2.name);
+        r2.door.tag = dTypes[k].code;
+      });
+      wcs.forEach(function (w2) {
+        if (!w2.door) return;
+        var dw2 = +G.dist(w2.door.a, w2.door.b).toFixed(2), k2 = dKey(dw2, 2.10);
+        if (!dTypes[k2]) dTypes[k2] = { code: 'D' + (++dn), w: dw2, h: 2.10, count: 0, use: [] };
+        dTypes[k2].count++; if (dTypes[k2].use.indexOf(w2.name) < 0) dTypes[k2].use.push(w2.name);
+        w2.door.tag = dTypes[k2].code;
+      });
+      windows.forEach(function (wd) {
+        var ww = +wd.width.toFixed(2), wh = 1.50, k3 = dKey(ww, wh);
+        if (!wTypes[k3]) wTypes[k3] = { code: 'W' + (++wn), w: ww, h: wh, sill: 0.90, count: 0, use: [] };
+        wTypes[k3].count++; if (wTypes[k3].use.indexOf(wd.of) < 0) wTypes[k3].use.push(wd.of);
+        wd.tag = wTypes[k3].code;
+      });
+      doorSchedule = Object.keys(dTypes).map(function (k) { return dTypes[k]; })
+        .sort(function (a, b) { return a.code.localeCompare(b.code, undefined, { numeric: true }); });
+      windowSchedule = Object.keys(wTypes).map(function (k) { return wTypes[k]; })
+        .sort(function (a, b) { return a.code.localeCompare(b.code, undefined, { numeric: true }); });
+    })();
 
     /* ---- تحديد الوحدات ومساحاتها ---- */
     var units = (function () {
@@ -853,11 +935,13 @@
     }
 
     if (!isFinite(score)) score = 0;
+    score = Math.max(0, score);
     return {
       key: variant.key, label: variant.label, variant: variant,
       frame: frame, envLocal: envLocal, envelope: envPolyW, box: box,
       rooms: rooms, wcs: wcs, corridors: corridors, terraces: terraces, stair: stairDraw,
       furniture: furniture, windows: windows, columns: columns, units: units,
+      doorSchedule: doorSchedule, windowSchedule: windowSchedule, axes: axes,
       court: court.degenerate ? null : {
         poly: frame.polyToWorld(courtTD), area: +court.area.toFixed(2),
         w: +court.w.toFixed(2), h: +court.h.toFixed(2),

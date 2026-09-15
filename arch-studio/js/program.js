@@ -89,6 +89,28 @@
   }
 
   /* بناء قائمة فراغات من معرّفات مع مساحات مخصّصة */
+  /* تطبيق أبعاد يدوية على فراغ: العرض × العمق كما أدخلها المصمم
+     ولا يتجاوز التوزيع البعد المُدخل                                */
+  function applyManual(item, mw, md) {
+    if (mw > 0 && md > 0) {
+      item.dims = [[mw, md]];
+      item.area = +(mw * md).toFixed(2);
+      item.manual = { w: mw, d: md };
+      item.minDepth = Math.min(md, item.minDepth || md) - 0.35;
+      item.maxDepth = md + 0.35;
+      item.maxW = mw + 0.30;
+    } else if (mw > 0) {
+      item.manual = { w: mw };
+      item.maxW = mw + 0.30;
+      item.minW = Math.max(item.minW || 2.1, Math.min(mw, item.minW || mw));
+    } else if (md > 0) {
+      item.manual = { d: md };
+      item.minDepth = Math.max(2.1, md - 0.35);
+      item.maxDepth = md + 0.35;
+    }
+    return item;
+  }
+
   function buildList(ids, custom) {
     custom = custom || {};
     return ids.map(function (id) {
@@ -157,7 +179,8 @@
 
   global.Program = {
     CATALOG: CATALOG, WET: WET, PRESETS: PRESETS, wetParts: wetParts,
-    DEPTHS: DEPTHS, snapDepth: snapDepth, snapWidth: snapWidth, diningForPersons: diningForPersons, make: make, buildList: buildList,
+    DEPTHS: DEPTHS, snapDepth: snapDepth, snapWidth: snapWidth, diningForPersons: diningForPersons,
+    applyManual: applyManual, make: make, buildList: buildList,
     scaleToFit: scaleToFit, sortByPath: sortByPath, zoneName: zoneName
   };
 })(typeof window !== 'undefined' ? window : globalThis);

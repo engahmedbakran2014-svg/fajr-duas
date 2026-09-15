@@ -22,7 +22,11 @@
     corrW: 1.30, roomDepth: 4.8, wallMode: 'auto', riser: 0.16,
     courtMode: 'auto', courtArea: 0, courtPoint: null, pickCourt: false,
     optGarage: false, garageCars: 2, optDriver: false, optYard: false, optTerrace: false,
-    villaPattern: 'repeat', zoneModel: null, zoneOrder: null, entries: [], mode: 'plan',
+    villaPattern: 'repeat', unitPattern: 'mirror', entryPattern: 'right-majlis',
+    fence: true, gateCars: 2, annexRatio: 0, annexEdge: 0,
+    subdivEnabled: false, subdivCount: 2, subdivAttached: false,
+    lotMinArea: 200, lotMinFrontage: 10, lots: null, activeLot: 0, cuts: null,
+    zoneModel: null, zoneOrder: null, entries: [], mode: 'plan',
     proposals: [], chosen: 0,
     layers: { context: true, setback: true, projection: true, parking: true, floor: true, walls: true, labels: true, dims: true, doors: true, furniture: true, windows: true, columns: true, yards: true },
     messages: []
@@ -71,6 +75,17 @@
     S.optYard = $('optYard').checked;
     S.optTerrace = $('optTerrace').checked;
     S.villaPattern = $('villaPattern').value;
+    S.unitPattern = $('unitPattern').value;
+    S.entryPattern = $('entryPattern').value;
+    S.fence = $('optFence').checked;
+    S.gateCars = parseInt($('gateCars').value, 10) || 2;
+    S.annexRatio = R.clamp(num('annexRatio', 0), 0, 10) / 100;
+    S.annexEdge = parseInt($('annexEdge').value, 10) || 0;
+    S.subdivEnabled = $('subdivOn').checked;
+    S.subdivCount = Math.max(2, Math.round(num('subdivCount', 2)));
+    S.subdivAttached = $('subdivAttached').checked;
+    S.lotMinArea = num('lotMinArea', 200);
+    S.lotMinFrontage = num('lotMinFront', 10);
     $('hGround').value = S.hGround.toFixed(2);
   }
 
@@ -97,7 +112,7 @@
         streetWidth: o.streetWidth === undefined ? (isFirst ? 20 : 0) : o.streetWidth,
         name: o.name || (o.type === 'street' || isFirst ? 'شارع' : 'جار'),
         parkingOn: o.parkingOn === undefined ? true : o.parkingOn,
-        extra: o.extra || 0,
+        extra: o.extra || 0, blind: !!o.blind,
         length: e.length
       };
     });
@@ -109,7 +124,45 @@
   function compute() {
     S.messages = [];
     readInputs(); buildPlot();
+    if (S.subdivEnabled && S.bldType !== 'apart' && S.bldType !== 'mixed') { computeLots(); return; }
+    S.lots = null; S.parentPlot = null; S.cuts = null;
+    computeCore();
+    generateProposals();
+  }
 
+  /* ---------- تقسيم الأرض إلى قطع مستقلة ---------- */
+  var LOT_KEYS = ['plot', 'edgeDefs', 'setbacks', 'setbackDetail', 'plotCut', 'corners', 'sidewalks',
+    'blindLines', 'annex', 'envelope', 'projection', 'plotArea', 'allowedArea', 'envArea',
+    'parkingResult', 'parkingRequired', 'entries', 'zoneModel', 'proposals', 'chosen', 'fenceOn', 'messages'];
+
+  function snapLot() { var o = {}; LOT_KEYS.forEach(function (k) { o[k] = S[k]; }); return o; }
+  function applyLot(o) { LOT_KEYS.forEach(function (k) { S[k] = o[k]; }); }
+
+  function computeLots() {
+    var parentPlot = S.plot, parentDefs = S.edgeDefs;
+    var sp = Subdivide.split(parentPlot, parentDefs, { count: S.subdivCount, attached: S.subdivAttached });
+    S.parentPlot = parentPlot; S.parentDefs = parentDefs; S.cuts = sp.cuts;
+    S.lotChecks = Subdivide.validate(sp.lots, S.lotMinArea || 150, S.lotMinFrontage || 8);
+    var out = [];
+    sp.lots.forEach(function (l, i) {
+      S.plot = l.poly; S.edgeDefs = l.edgeDefs; S.messages = [];
+      S.entries = null; S.entriesStale = true; S.zoneModel = null;
+      /* الفلل المتعاكسة: تُعكس القطع الزوجية */
+      S._lotMirror = (S.villaPattern === 'mirror' && i % 2 === 1);
+      computeCore();
+      generateProposals();
+      var snap = snapLot();
+      snap.lotIndex = i + 1; snap.lotArea = l.area; snap.frontage = l.frontage;
+      snap.checks = S.lotChecks[i];
+      out.push(snap);
+    });
+    S.lots = out;
+    S.activeLot = Math.min(S.activeLot || 0, out.length - 1);
+    S.parentArea = G.area(parentPlot);
+    if (out.length) applyLot(out[S.activeLot]);
+  }
+
+  function computeCore() {
     /* 1) الارتدادات */
     S.setbackDetail = S.edgeDefs.map(function (d) { return R.edgeSetback(d, S.parking); });
     S.setbacks = S.setbackDetail.map(function (x) { return x.value; });
@@ -179,6 +232,28 @@
     S.stairs = S.heights.floors.map(function (f) { return R.stairDesign(f.height); });
     S.entranceSteps = R.entranceSteps(S.siteLevel);
 
+    /* 5-ب) خطوط الجدران الصامتة والملحق الأرضي والسور */
+    var eds1 = G.edges(S.plot);
+    S.blindLines = [];
+    S.edgeDefs.forEach(function (d, i) {
+      if (d.blind) S.blindLines.push({ p: eds1[i].mid, n: eds1[i].inward, edge: i });
+    });
+    S.annex = null;
+    if (S.annexRatio > 0) {
+      var ei = Math.min(S.annexEdge, eds1.length - 1), e2 = eds1[ei];
+      var aArea = S.plotArea * S.annexRatio;
+      var dep = R.clamp(aArea / e2.length, R.DEF.annexDepthMin, R.DEF.annexDepthMax);
+      var len = R.clamp(aArea / dep, 2.5, e2.length - 1.0);
+      var t0 = (e2.length - len) / 2;
+      var a1 = G.add(e2.a, G.mul(e2.dir, t0)), b1 = G.add(e2.a, G.mul(e2.dir, t0 + len));
+      S.annex = {
+        poly: [a1, b1, G.add(b1, G.mul(e2.inward, dep)), G.add(a1, G.mul(e2.inward, dep))],
+        area: +(len * dep).toFixed(2), w: +len.toFixed(2), d: +dep.toFixed(2),
+        edge: ei, ratio: +(S.annexRatio * 100).toFixed(1)
+      };
+    }
+    S.fenceOn = S.fence && S.bldType !== 'apart' && S.bldType !== 'mixed';
+
     /* 6) المداخل ودايقرام الزونات */
     var kinds = (S.bldType === 'apart' || S.bldType === 'mixed')
       ? ['units', 'guest', 'service'] : ['guest', 'family'];
@@ -188,8 +263,6 @@
     }
     buildZoneModel();
 
-    /* 7) توليد المقترحات للدور النشط */
-    generateProposals();
   }
 
   function activeFloorInfo() {
@@ -248,6 +321,34 @@
     return ex;
   }
 
+  /* يُحدّد أي فراغ يستضيف المجموعة الصحية للضيافة وترتيب المسار */
+  function applyEntryPattern(items) {
+    var pat = S.entryPattern || 'right-majlis';
+    var guests = items.filter(function (i) { return i.wet === 'guest'; });
+    if (!guests.length) return;
+    if (pat === 'majlis-dining') {
+      /* دورة المياه بين المجلس وصالة الطعام لتخدم الفراغين */
+      var din = items.filter(function (i) { return i.id === 'dining'; });
+      if (din.length) {
+        guests.forEach(function (g, i) {
+          if (i === 0) { g.wet = null; din[0].wet = 'guest'; din[0].wetShared = true; }
+        });
+      }
+    } else if (pat === 'entry-hub') {
+      /* المدخل موزّع: دورة المياه على المدخل نفسه */
+      var ent = items.filter(function (i) { return i.kind === 'circulation'; });
+      if (ent.length) {
+        guests.forEach(function (g, i) { if (i === 0) { g.wet = null; ent[0].wet = 'guest'; ent[0].wetShared = true; } });
+      }
+    }
+    /* المدخل دائمًا قبل المجلس في المسار (المجلس على اليمين عند الدخول) */
+    items.forEach(function (i) {
+      if (i.kind === 'circulation') i.zone = 1;
+      if (i.id === 'guest_m') i.zone = 1.1;
+      if (i.id === 'guest_w') i.zone = 1.2;
+    });
+  }
+
   function itemsFor(floorIdx) {
     var list = programFor(floorIdx).concat(villaExtras(floorIdx)), units = 1;
     if (S.bldType === 'apart' || S.bldType === 'mixed') units = S.unitsPerFloor;
@@ -257,25 +358,38 @@
     for (var u = 0; u < units; u++) {
       var rows = list;
       /* فيلتان متلاصقتان متعاكستان: يُعكس مسار الوحدة الثانية */
-      if (S.bldType === 'duplex' && S.villaPattern === 'mirror' && u === 1) rows = list.slice().reverse();
+      var mirrorOn = (S.bldType === 'duplex' && S.villaPattern === 'mirror') ||
+                     ((S.bldType === 'apart' || S.bldType === 'mixed') && S.unitPattern === 'mirror');
+      if (S._lotMirror) mirrorOn = !mirrorOn;
+      if (mirrorOn && u % 2 === 1) rows = list.slice().reverse();
       rows.forEach(function (row) {
         var base = P.CATALOG[row.id];
         if (!base) return;
         var it = Object.assign({}, base);
         it.area = row.area || base.area;
         if (base.byPersons) it.area = Math.max(it.area, P.diningForPersons(S.persons).area);
+        if (row.w > 0 || row.d > 0) P.applyManual(it, row.w || 0, row.d || 0);
         it.unit = units > 1 ? (u + 1) : 0;
         if (units > 1) it.name = base.name + ' (و' + (u + 1) + ')';
-        it.mirror = (S.bldType === 'duplex' && S.villaPattern === 'mirror' && u === 1);
+        it.mirror = (mirrorOn && u % 2 === 1) || (S._lotMirror && units === 1);
         items.push(it);
       });
     }
+    /* نمط المدخل: المدخل موزّع — يمين مجلس ويسار دورة مياه،
+       أو المجلس وصالة الطعام وبينهما دورة مياه تخدم الفراغين      */
+    applyEntryPattern(items);
     var sorted = P.sortByPath(items);
-    if (S.bldType === 'duplex' && S.villaPattern === 'mirror') {
-      /* نُبقي ترتيب الوحدة الثانية معكوسًا بعد الفرز */
-      var u1 = sorted.filter(function (x) { return (x.unit || 0) !== 2; });
-      var u2 = sorted.filter(function (x) { return (x.unit || 0) === 2; }).reverse();
-      sorted = u1.concat(u2);
+    var anyMirror = sorted.some(function (x) { return x.mirror; });
+    if (anyMirror) {
+      /* كل وحدة زوجية يبقى ترتيبها معكوسًا بعد الفرز (الوحدة المجاورة معاكسة) */
+      var groups = {};
+      sorted.forEach(function (x) { (groups[x.unit || 0] = groups[x.unit || 0] || []).push(x); });
+      sorted = [];
+      Object.keys(groups).sort(function (a, b) { return a - b; }).forEach(function (k) {
+        var g = groups[k];
+        if (g[0] && g[0].mirror) g = g.reverse();
+        sorted = sorted.concat(g);
+      });
     }
     return sorted;
   }
@@ -333,6 +447,7 @@
       entrySide: entrySideFor(env), corridorWidth: S.corrW,
       roomDepth: S.roomDepth, fillRatio: S.fillRatio, corePoint: S.corePoint, persons: S.persons,
       wallExt: wallThicknessFor(f), courtMode: S.courtMode, courtArea: S.courtArea,
+      blindLines: S.blindLines,
       courtPoint: S.courtPoint, zoneOrder: S.zoneOrder, entries: S.entries
     }, 8);
     S.chosen = 0;
@@ -353,7 +468,11 @@
       plot: S.plot, envelope: S.envelope,
       projection: S.activeFloor > 0 ? S.projection : (S.floors > 1 ? S.projection : null),
       edgeDefs: S.edgeDefs, setbacks: S.setbacks, plotCut: S.plotCut, corners: S.corners,
-      sidewalks: S.sidewalks, entries: S.entries,
+      sidewalks: S.sidewalks, entries: S.entries, blindLines: S.blindLines,
+      annex: S.activeFloor === 0 ? S.annex : null,
+      fence: S.fenceOn ? { gate: S.gateCars > 1 ? R.DEF.fence.gate2 : R.DEF.fence.gate1, cars: S.gateCars } : null,
+      bldType: S.bldType,
+      lots: S.lots, cuts: S.cuts, parentPlot: S.parentPlot, activeLot: S.activeLot,
       parking: S.activeFloor === 0 ? S.parkingResult : null,
       proposal: S.proposals[S.chosen] || null,
       wallThickness: wallThicknessFor(f),
@@ -437,7 +556,22 @@
       h.push('<div class="' + (m.t === 'bad' ? 'errbox' : 'warnbox') + '">' + m.m + '</div>');
     });
 
-    h.push('<h3>بيانات الأرض والارتدادات</h3><div class="kv">');
+    if (S.lots && S.lots.length > 1) {
+      h.push('<h3>تقسيم الأرض إلى قطع مستقلة</h3><table class="t"><tr><th>القطعة</th><th>المساحة</th><th>الواجهة</th><th>حيّز البناء</th><th>البصمة</th><th>المواقف</th><th>المطابقة</th></tr>');
+      S.lots.forEach(function (lt, i) {
+        var pp = lt.proposals && lt.proposals[lt.chosen || 0];
+        h.push('<tr' + (i === S.activeLot ? ' style="background:#fdf6ea"' : '') + '><td>قطعة ' + lt.lotIndex + '</td><td>' + lt.lotArea.toFixed(2) +
+          ' م²</td><td>' + lt.frontage.toFixed(2) + ' م</td><td>' + (lt.envArea || 0).toFixed(2) +
+          ' م²</td><td>' + (pp ? pp.metrics.footprint.toFixed(2) : '—') + ' م²</td><td>' +
+          (lt.parkingResult ? lt.parkingResult.count : 0) + '</td><td style="color:' +
+          (lt.checks && lt.checks.ok ? '#3a7d54' : '#b02a2a') + '">' +
+          (lt.checks && lt.checks.ok ? 'مطابقة' : (lt.checks ? lt.checks.issues.join('، ') : '—')) + '</td></tr>');
+      });
+      h.push('</table>');
+      h.push('<div class="hint">كل قطعة لها أضلاعها وارتداداتها ومواقفها وتصميمها المستقل. الحد بين القطعتين ' +
+        (S.subdivAttached ? '<b>ملاصق بلا ارتداد (جدار صامت)</b>' : '<b>حد جار بارتداد 2.00 م</b>') + '.</div>');
+    }
+    h.push('<h3>بيانات ' + (S.lots && S.lots.length > 1 ? 'القطعة النشطة' : 'الأرض') + ' والارتدادات</h3><div class="kv">');
     kv(h, 'مساحة الأرض', S.plotArea.toFixed(2) + ' م²');
     kv(h, 'نسبة البناء المسموحة', (S.ratio * 100).toFixed(0) + '% = ' + S.allowedArea.toFixed(2) + ' م²');
     kv(h, 'مساحة حيّز الارتداد', S.envArea.toFixed(2) + ' م²');
@@ -628,6 +762,17 @@
   /* ============================================================
      لوحات المدخلات الديناميكية
      ============================================================ */
+  function renderAnnexEdges() {
+    var sel = $('annexEdge'); if (!sel) return;
+    var cur = sel.value; sel.innerHTML = '';
+    S.edgeDefs.forEach(function (d, i) {
+      var o = document.createElement('option'); o.value = i;
+      o.textContent = 'ضلع ' + (i + 1) + ' — ' + (d.type === 'street' ? 'شارع ' + d.streetWidth : 'جار');
+      sel.appendChild(o);
+    });
+    if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
+  }
+
   function renderEdgeTable() {
     var tb = $('edgeTable').querySelector('tbody'); tb.innerHTML = '';
     S.edgeDefs.forEach(function (d, i) {
@@ -640,6 +785,7 @@
         '<td><input type="number" step="0.5" min="0" data-k="streetWidth" data-i="' + i + '" value="' + d.streetWidth + '"' + (d.type !== 'street' ? ' disabled' : '') + '></td>' +
         '<td><input type="text" data-k="name" data-i="' + i + '" value="' + d.name + '"></td>' +
         '<td><input type="checkbox" data-k="parkingOn" data-i="' + i + '"' + (d.parkingOn ? ' checked' : '') + (d.type !== 'street' ? ' disabled' : '') + '></td>' +
+        '<td><input type="checkbox" data-k="blind" data-i="' + i + '"' + (d.blind ? ' checked' : '') + '></td>' +
         '<td><input type="number" step="0.5" min="0" data-k="extra" data-i="' + i + '" value="' + d.extra + '"></td>';
       tb.appendChild(tr);
     });
@@ -682,8 +828,9 @@
       var tr = document.createElement('tr');
       tr.innerHTML = '<td style="text-align:right">' + c.name + '</td>' +
         '<td><input type="number" step="0.5" min="' + R.DEF.roomMinArea + '" data-pi="' + i + '" value="' + row.area + '"></td>' +
-        '<td>' + c.minW.toFixed(2) + '</td>' +
-        '<td>' + (c.bath ? '✔' : '—') + '</td>' +
+        '<td><input type="number" step="0.1" min="0" placeholder="—" data-pw="' + i + '" value="' + (row.w || '') + '"></td>' +
+        '<td><input type="number" step="0.1" min="0" placeholder="—" data-pdp="' + i + '" value="' + (row.d || '') + '"></td>' +
+        '<td>' + (c.wet ? (c.wet === 'guest' ? 'مغاسل+كرسي' : (c.wet === 'suite' ? 'متكاملة+ملابس' : 'متكاملة')) : '—') + '</td>' +
         '<td>' + (c.vent ? '✔' : '—') + '</td>' +
         '<td><button class="btn sm" data-pd="' + i + '" style="background:#b02a2a;padding:2px 7px">×</button></td>';
       tb.appendChild(tr);
@@ -694,12 +841,28 @@
         refresh(true);
       });
     });
+    tb.querySelectorAll('[data-pw]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var i2 = +el.dataset.pw, v = parseFloat(el.value) || 0;
+        list[i2].w = v;
+        if (v > 0 && list[i2].d > 0) list[i2].area = +(v * list[i2].d).toFixed(2);
+        renderProgTable(); refresh(true);
+      });
+    });
+    tb.querySelectorAll('[data-pdp]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var i2 = +el.dataset.pdp, v = parseFloat(el.value) || 0;
+        list[i2].d = v;
+        if (v > 0 && list[i2].w > 0) list[i2].area = +(v * list[i2].w).toFixed(2);
+        renderProgTable(); refresh(true);
+      });
+    });
     tb.querySelectorAll('[data-pd]').forEach(function (b) {
       b.onclick = function () { list.splice(+b.dataset.pd, 1); renderProgTable(); refresh(true); };
     });
     var tot = list.reduce(function (s, r) { return s + (r.area || 0); }, 0);
     var tr2 = document.createElement('tr');
-    tr2.innerHTML = '<th style="text-align:right">الإجمالي</th><th>' + tot.toFixed(1) + '</th><th colspan="4">' + list.length + ' فراغ</th>';
+    tr2.innerHTML = '<th style="text-align:right">الإجمالي</th><th>' + tot.toFixed(1) + '</th><th colspan="5">' + list.length + ' فراغ — اترك العرض/العمق فارغًا للتوزيع التلقائي</th>';
     tb.appendChild(tr2);
   }
 
@@ -733,9 +896,32 @@
     });
   }
 
+  function renderLotBar() {
+    var bar = $('lotBar'); if (!bar) return;
+    if (!S.lots || S.lots.length < 2) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+    bar.style.display = 'flex'; bar.innerHTML = '';
+    S.lots.forEach(function (lt, i) {
+      var b = document.createElement('button');
+      b.className = 'btn sm' + (i === S.activeLot ? '' : ' ghost');
+      if (i !== S.activeLot) { b.style.background = '#eef1f4'; b.style.color = '#16202b'; }
+      b.textContent = 'قطعة ' + lt.lotIndex + ' · ' + lt.lotArea.toFixed(0) + ' م²';
+      b.onclick = function () { S.activeLot = i; applyLot(S.lots[i]); renderLotBar(); renderProps(); renderReport(); renderInfoBoxes(); draw(); };
+      bar.appendChild(b);
+    });
+    var bad = (S.lotChecks || []).filter(function (c) { return !c.ok; });
+    if (bad.length) {
+      var w = document.createElement('div');
+      w.className = 'errbox'; w.style.flex = '1 1 100%';
+      w.textContent = 'قطع غير مطابقة: ' + bad.map(function (c) { return 'قطعة ' + c.index + ' (' + c.issues.join('، ') + ')'; }).join(' · ');
+      bar.appendChild(w);
+    }
+  }
+
   function renderInfoBoxes() {
-    $('plotInfo').innerHTML = 'مساحة الأرض <b>' + S.plotArea.toFixed(2) + ' م²</b> · المسموح بالبناء <b>' +
-      S.allowedArea.toFixed(2) + ' م²</b> · حيّز الارتداد <b>' + S.envArea.toFixed(2) + ' م²</b>';
+    $('plotInfo').innerHTML = (S.lots && S.lots.length > 1
+        ? ('الأرض الكلية <b>' + S.parentArea.toFixed(2) + ' م²</b> ← ' + S.lots.length + ' قطع · القطعة النشطة <b>' + S.plotArea.toFixed(2) + ' م²</b>')
+        : ('مساحة الأرض <b>' + S.plotArea.toFixed(2) + ' م²</b>')) +
+      ' · المسموح بالبناء <b>' + S.allowedArea.toFixed(2) + ' م²</b> · حيّز الارتداد <b>' + S.envArea.toFixed(2) + ' م²</b>';
     $('setbackInfo').innerHTML = S.setbacks.map(function (v, i) {
       return '<span class="pill">ضلع ' + (i + 1) + ': ' + v.toFixed(2) + ' م</span>';
     }).join('');
@@ -762,9 +948,9 @@
   function refresh(regen) {
     sizeCanvas();
     compute();
-    renderEdgeTable(); renderFloorUI(); renderProgTable(); renderInfoBoxes();
+    renderEdgeTable(); renderAnnexEdges(); renderLotBar(); renderFloorUI(); renderProgTable(); renderInfoBoxes();
     renderProps(); renderReport();
-    if (regen) view.fit(S.plot, 28, 5.0);
+    if (regen) view.fit(S.parentPlot || S.plot, 28, 5.0);
     if (S.mode === 'zones') drawZones(); else draw();
   }
 
@@ -785,6 +971,22 @@
   function exportPNG() {
     var cvs = D.exportPNG(scene(), 2400, 1700, metaLines());
     cvs.toBlob(function (b) { save(b, 'concept-' + (S.activeFloor === 0 ? 'ground' : 'floor' + S.activeFloor) + '.png'); });
+  }
+
+  /* إخراج لوحة تنفيذية بإطار وكتلة عنوان وجداول */
+  function exportSheet() {
+    var f = activeFloorInfo();
+    var cvs = Sheet.render(scene(), {
+      size: $('sheetSize') ? $('sheetSize').value : 'A3',
+      dpi: 200,
+      project: $('prjName') ? ($('prjName').value || 'مشروع سكني') : 'مشروع سكني',
+      owner: $('prjOwner') ? ($('prjOwner').value || '—') : '—',
+      site: $('prjSite') ? ($('prjSite').value || '—') : '—',
+      title: 'مخطط ' + f.name + (S.lots && S.lots.length > 1 ? ' — قطعة ' + S.lots[S.activeLot].lotIndex : ''),
+      sheetNo: 'A-1' + String(S.activeFloor + 1).padStart(2, '0'),
+      meta: metaLines().slice(1, 3)
+    });
+    cvs.toBlob(function (b) { save(b, 'sheet-' + (S.activeFloor === 0 ? 'ground' : 'floor' + S.activeFloor) + '.png'); });
   }
   function exportDXF() {
     var s = scene(); s.exportGrid = false;
@@ -915,7 +1117,9 @@
     ['plotMode', 'pw', 'ph', 'gridSize', 'ratio', 'projection', 'fillRatio', 'parkOn', 'parkType', 'parkAngle',
       'stallW', 'stallL', 'parkOpt', 'bldType', 'floors', 'unitsPerFloor', 'hGround', 'hTypical', 'hvac',
       'siteLevel', 'elev', 'commArea', 'unitArea', 'persons', 'corrW', 'roomDepth', 'wallMode', 'riser',
-      'courtMode', 'courtArea', 'optGarage', 'garageCars', 'optDriver', 'optYard', 'optTerrace', 'villaPattern'
+      'courtMode', 'courtArea', 'optGarage', 'garageCars', 'optDriver', 'optYard', 'optTerrace', 'villaPattern',
+      'entryPattern', 'unitPattern', 'optFence', 'gateCars', 'annexRatio', 'annexEdge',
+      'subdivOn', 'subdivCount', 'subdivAttached', 'lotMinArea', 'lotMinFront'
     ].forEach(function (id) {
       var el = $(id);
       el.addEventListener('change', function () {
@@ -950,6 +1154,7 @@
       $('report').classList.toggle('on');
     };
     $('btnPng').onclick = exportPNG;
+    if ($('btnSheet')) $('btnSheet').onclick = exportSheet;
     $('btnDxf').onclick = exportDXF;
     /* ---- دايقرام الزونات ---- */
     $('zApply').onclick = function () {
@@ -1030,7 +1235,7 @@
       this.classList.toggle('on', S.mode === 'zones');
       if (isPhone()) setView(S.mode === 'zones' ? 'zones' : 'plan');
     };
-    $('zFit').onclick = function () { view.fit(S.plot, 28, 5.0); if (S.mode === 'zones') drawZones(); else draw(); };
+    $('zFit').onclick = function () { view.fit(S.parentPlot || S.plot, 28, 5.0); if (S.mode === 'zones') drawZones(); else draw(); };
     $('zIn').onclick = function () { zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, 1.25); };
     $('zOut').onclick = function () { zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, 0.8); };
 

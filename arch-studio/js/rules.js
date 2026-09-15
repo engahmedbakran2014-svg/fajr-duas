@@ -229,7 +229,38 @@
     return issues;
   }
 
+  /* ---------- اشتراطات الحماية من الحريق (كود البناء السعودي SBC 801) ---------- */
+  function fireRequirements(cfg) {
+    var floors = cfg.floors || 1, height = cfg.totalHeight || 0;
+    var floorArea = cfg.floorArea || 0, units = cfg.unitsTotal || 1;
+    var out = [];
+    var twoStairs = floors > 4 || floorArea > 500 || units > 8;
+    out.push({
+      ok: true, req: 'مخارج الطوارئ',
+      text: twoStairs
+        ? 'يلزم سلّمَا نجاة منفصلان (المبنى ' + floors + ' أدوار ومساحة الدور ' + floorArea.toFixed(0) + ' م²)'
+        : 'يكفي سلّم نجاة واحد (حتى 4 أدوار ومساحة دور ≤ 500 م²) مع تحقق مسافة الانتقال',
+      need: twoStairs ? 2 : 1
+    });
+    out.push({ ok: true, req: 'مسافة الانتقال', text: 'لا تزيد عن 30 م بدون رشاشات، و45 م عند توفير شبكة رشاشات آلية' });
+    out.push({ ok: true, req: 'بئر السلم', text: 'محاط بجدران مقاومة للحريق ساعتين وأبواب مقاومة ساعة واحدة ذاتية الغلق' });
+    var sprink = height > 23 || floors > 6;
+    out.push({
+      ok: true, req: 'شبكة الرشاشات الآلية',
+      text: sprink ? 'إلزامية (الارتفاع ' + height.toFixed(2) + ' م / ' + floors + ' أدوار)' : 'غير إلزامية بهذا الارتفاع، ويُنصح بها',
+      need: sprink
+    });
+    out.push({ ok: true, req: 'التهوية والضغط', text: height > 23 ? 'ضغط إيجابي لبئر السلم وردهة المصعد' : 'تهوية طبيعية أو ميكانيكية لبئر السلم' });
+    out.push({ ok: true, req: 'الإنذار والكشف', text: 'نظام إنذار حريق مع كواشف دخان في الممرات وبئر السلم وردهات المصاعد' });
+    out.push({ ok: true, req: 'عرض المخارج', text: 'عرض درج النجاة ≥ 1.10 م، وباب المخرج ≥ 0.90 م يفتح باتجاه الخروج' });
+    out.push({ ok: true, req: 'إنارة الطوارئ', text: 'إنارة طوارئ ولوحات إرشادية مضيئة على كامل مسار الهروب' });
+    if (height > 23) out.push({ ok: true, req: 'مصعد الإطفاء', text: 'مصعد مخصص لرجال الإطفاء بردهة محمية (المباني فوق 23 م)' });
+    out.push({ ok: true, req: 'مصدر المياه', text: 'خزان وشبكة إطفاء (بكرات خراطيم) تغطي كل نقطة في الدور' });
+    return out;
+  }
+
   global.Rules = {
+    fireRequirements: fireRequirements,
     DEF: DEF, clamp: clamp, sidewalkWidth: sidewalkWidth,
     streetSetback: streetSetback, parkingSetback: parkingSetback, edgeSetback: edgeSetback,
     requiredParking: requiredParking, heights: heights, wallThickness: wallThickness,

@@ -415,6 +415,23 @@
       drawStair(c, v, pr.stair);
       if (L.doors !== false) pr.rooms.forEach(function (r) { if (!r.core) door(c, v, r.door); });
       if (L.windows !== false) drawWindows(c, v, pr.windows);
+      /* المداخل */
+      if (S.entries && L.context !== false) {
+        S.entries.forEach(function (en) {
+          var u = { x: -en.dir.y, y: en.dir.x };
+          var a = G.add(en.at, G.mul(u, -en.width / 2)), b = G.add(en.at, G.mul(u, en.width / 2));
+          line(c, v, a, b, en.color, 4.2);
+          var tip = G.add(en.at, G.mul(en.dir, 1.8));
+          line(c, v, en.at, tip, en.color, 2.2);
+          var tp = v.w2s(tip), sp = v.w2s(en.at);
+          var dx = tp.x - sp.x, dy = tp.y - sp.y, L2 = Math.hypot(dx, dy) || 1;
+          c.save(); c.beginPath(); c.moveTo(tp.x, tp.y);
+          c.lineTo(tp.x - dx / L2 * 9 - dy / L2 * 5.5, tp.y - dy / L2 * 9 + dx / L2 * 5.5);
+          c.lineTo(tp.x - dx / L2 * 9 + dy / L2 * 5.5, tp.y - dy / L2 * 9 - dx / L2 * 5.5);
+          c.closePath(); c.fillStyle = en.color; c.fill(); c.restore();
+          text(c, v, G.add(en.at, G.mul(en.dir, -1.3)), en.name, { size: 10, bold: true, halo: 4, color: en.color });
+        });
+      }
 
       /* الجدران الخارجية */
       if (pr.mass && L.walls !== false) {

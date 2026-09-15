@@ -49,17 +49,19 @@
     if (dd === null) dd = Math.min(w, h) / 2;          // البصمة تغطي الكتلة كلها
     d = Math.max(dd, minBand);
     /* تقريب عمق الشريط ليعطي عمق فراغ بلا كسور (4.00 / 5.00 / 3.60 …) */
-    var rdRaw = d - corrW;
-    var rdSnap = P.snapDepth(rdRaw, 0.60);
-    if (rdSnap >= MIN_BAND_EXTRA && rdSnap + corrW <= Math.min(w, h) / 2 - 0.5) d = rdSnap + corrW;
+    var wl = (variant._wallLoss || 0.30);
+    var rdSnap = P.snapDepth(d - corrW - wl, 0.60);
+    if (rdSnap >= MIN_BAND_EXTRA && rdSnap + corrW + wl <= Math.min(w, h) / 2 - 0.5) d = rdSnap + corrW + wl;
 
     /* أبعاد الفناء: حرة مع احترام 2.00 × 3.00 كحد أدنى */
     var cw = w - 2 * d, ch = h - 2 * d, degenerate = false;
+    if (variant._courtMode === 'none') degenerate = true;
     var maxCW = w - 2 * minBand, maxCH = h - 2 * minBand;
     if (maxCW < R.DEF.lightwellMinW || maxCH < R.DEF.lightwellMinD) {
       degenerate = true; cw = 0; ch = 0;
     } else {
       var Ac = Math.max(0, w * h - F);
+      if (variant._courtArea > 0) Ac = variant._courtArea;      // مساحة يحددها المصمم
       if (Ac < R.DEF.lightwellMinA) Ac = R.DEF.lightwellMinA;
       cw = Math.sqrt(Ac * (w / h)); ch = Ac / cw;
       if (cw < R.DEF.lightwellMinW) { cw = R.DEF.lightwellMinW; ch = Ac / cw; }
@@ -80,7 +82,7 @@
     var box = { minX: x0, minY: y0, maxX: x0 + w, maxY: y0 + h, w: w, h: h };
 
     if (degenerate) {
-      /* الحيّز ضيّق: بدل الفناء نضع محور الحركة على الضلع الطويل، فينتج
+      /* بدون فناء أو الحيّز ضيّق: محور الحركة على الضلع الطويل، فينتج
          ممر بصف واحد (شريط ضحل) أو ممر مزدوج التحميل (شريط عميق) */
       var court0 = box.h >= box.w
         ? { x0: box.minX, x1: box.minX, y0: box.minY, y1: box.maxY, w: 0, h: box.h }
@@ -97,15 +99,19 @@
     else if (entrySide === 'E') { var t1 = fx; fx = -fy; fy = t1; }
     var cx = box.minX + (box.w - cw) / 2 + fx * slackX;
     var cy = box.minY + (box.h - ch) / 2 + fy * slackY;
+    if (variant._courtPt) {                                     // موقع يحدده المصمم بنقرة
+      cx = R.clamp(variant._courtPt.x - cw / 2, box.minX + minBand, box.maxX - minBand - cw);
+      cy = R.clamp(variant._courtPt.y - ch / 2, box.minY + minBand, box.maxY - minBand - ch);
+    }
 
     /* تقريب عمق كل شريط على حدة ليخرج بأبعاد بلا كسور (4.00 / 5.00 / 3.60 …) */
     var GOOD = 3.60;                                     // أقل عمق فراغ مقبول
     function snapGap(g, forceGood) {
-      var rd = g - corrW;
+      var rd = g - corrW - wl;                           // العمق الصافي للفراغ
       if (rd < MIN_BAND_EXTRA - 0.01) return g;          // شريط ضحل جدًا: يُترك كما هو
       var sn = P.snapDepth(rd, 0.70);
-      if (forceGood && sn < GOOD) sn = GOOD;             // ارفعه إلى 3.60 إن أمكن
-      return Math.max(corrW + MIN_BAND_EXTRA, sn + corrW);
+      if (forceGood && sn < GOOD) sn = GOOD;             // ارفعه إلى 3.60 صافي إن أمكن
+      return Math.max(corrW + MIN_BAND_EXTRA, sn + corrW + wl);
     }
     function tryGaps(force) {
       var g2 = [snapGap(cy - box.minY, force), snapGap(box.maxY - (cy + ch), force),
@@ -170,6 +176,32 @@
   }
 
   function td(band, list) { return list.map(function (p) { return band.point(p[0], p[1]); }); }
+
+  /* المساحة الصافية: خصم نصف الجدار الداخلي (0.10) من كل ضلع،
+     وسمك الجدار الخارجي كاملًا من الأضلاع الواقعة على واجهة المبنى */
+  function netRectTD(band, t0, t1, d0, d1, massLocal, extWall) {
+    var half = R.DEF.partitionIn / 2, ins = [];
+    var sides = [
+      { key: 't0', mid: [t0, (d0 + d1) / 2] }, { key: 't1', mid: [t1, (d0 + d1) / 2] },
+      { key: 'd0', mid: [(t0 + t1) / 2, d0] }, { key: 'd1', mid: [(t0 + t1) / 2, d1] }
+    ];
+    var o = {};
+    sides.forEach(function (sd) {
+      var wp = band.point(sd.mid[0], sd.mid[1]);
+      var onFace = massLocal ? G.distToBoundary(wp, massLocal) < 0.06 : false;
+      o[sd.key] = onFace ? extWall : half;
+    });
+    var sgnT = t1 > t0 ? 1 : -1, sgnD = d1 > d0 ? 1 : -1;
+    var nt0 = t0 + sgnT * o.t0, nt1 = t1 - sgnT * o.t1;
+    var nd0 = d0 + sgnD * o.d0, nd1 = d1 - sgnD * o.d1;
+    if ((nt1 - nt0) * sgnT <= 0.05 || (nd1 - nd0) * sgnD <= 0.05) return null;
+    return {
+      rect: [nt0, nt1, nd0, nd1],
+      w: Math.abs(nt1 - nt0), d: Math.abs(nd1 - nd0),
+      area: Math.abs((nt1 - nt0) * (nd1 - nd0)),
+      poly: rectTD(band, nt0, nt1, nd0, nd1)
+    };
+  }
   function rectTD(band, t0, t1, d0, d1) { return td(band, [[t0, d0], [t1, d0], [t1, d1], [t0, d1]]); }
 
   /* ==================================================================
@@ -216,7 +248,8 @@
   /* ==================================================================
      4) ملء الحلقة
      ================================================================== */
-  function fillRing(rows, items, bands, coreAt) {
+  function fillRing(rows, items, bands, coreAt, wallLoss) {
+    wallLoss = wallLoss || 0.30;
     var slots = [], corridors = [], leftovers = [], queue = items.slice(), minW = R.DEF.roomMinWidth;
     /* موقع الكور المحدد يدويًا: يُحجز في طرف الشريط المطلوب */
     var coreItem = null;
@@ -249,25 +282,31 @@
                    d0: row.d0, d1: row.d1, w: cw2, d: roomDepth, innerFace: 'corridor' };
         slots.push(cs); rowSlots.push(cs); coreItem = null;
       }
+      var netDepth = Math.max(1.2, roomDepth - wallLoss);      // العمق الصافي بعد الجدران
       function widthOf(it) {
-        var need = it.target + (it.carveArea || 0);
+        var need = (it.target || it.area || R.DEF.roomMinArea) + (it.carveArea || 0);
         if (it.fixedW) return Math.max(it.fixedW, need / roomDepth, it.minW || minW, minW);
-        var w = need / roomDepth;
+        var w = (it.target || it.area || R.DEF.roomMinArea) / netDepth;   // العرض الصافي المطلوب
         /* الأبعاد المفضّلة: نختار الزوج الأقرب لعمق الشريط الفعلي */
         if (it.dims && it.dims.length) {
           var best = null;
           it.dims.forEach(function (pair) {
             [[pair[0], pair[1]], [pair[1], pair[0]]].forEach(function (o) {
-              if (Math.abs(o[1] - roomDepth) > 0.85) return;      // العمق غير مناسب
-              var sc = Math.abs(o[1] - roomDepth) * 1.6 + Math.abs(o[0] - w) * 0.5;
+              if (Math.abs(o[1] - netDepth) > 0.85) return;       // العمق الصافي غير مناسب
+              var sc = Math.abs(o[1] - netDepth) * 1.6 + Math.abs(o[0] - w) * 0.5;
               if (!best || sc < best.sc) best = { sc: sc, w: o[0] };
             });
           });
           if (best) w = best.w;
         }
-        w = P.snapWidth(w);                                       // بلا كسور
-        var need2 = it.blocks && it.blocks.length ? it.blocks[0].parts.reduce(function (a3, x) { return a3 + x.w; }, 0) + 1.10 : 0;
-        return Math.max(w, it.minW || minW, minW, need2);
+        /* عرض الشريط الرطب يُضاف لعرض الفراغ (الفراغ يبقى مستطيلًا كاملًا) */
+        var strip = 0;
+        (it.blocks || []).forEach(function (bl) {
+          bl.parts.forEach(function (pp) { strip = Math.max(strip, pp.w); });
+        });
+        /* العرض الصافي يُقرَّب، ثم يُضاف نصفا الجدار الداخلي وعرض الشريط الرطب */
+        w = Math.max(P.snapWidth(w), it.minW || minW, minW) + R.DEF.partitionIn + strip;
+        return w;
       }
       while (queue.length && guard++ < 300) {
         var remain = limit - t;
@@ -306,13 +345,13 @@
         while (rem >= 0.5 - 1e-6 && growable.length && guard2++ < 80) {
           var pick2 = null;
           growable.forEach(function (s2) {
-            var ratio = s2.w * roomDepth / Math.max(1, s2.item.target);
+            var ratio = (s2.w - R.DEF.partitionIn) * netDepth / Math.max(1, s2.item.target);
             if (!pick2 || ratio < pick2.r) pick2 = { s: s2, r: ratio };
           });
           if (!pick2 || pick2.r > 1.55) break;
           pick2.s.w += 0.5; rem -= 0.5;
         }
-        if (rem > 0.02 && !queue.length) {
+        if (rem > 0.02 && rem < 0.62 && !queue.length) {
           var host2 = flexRooms[flexRooms.length - 1] || growable[growable.length - 1];
           if (host2) { host2.w += rem; rem = 0; }
         }
@@ -369,6 +408,10 @@
   /* ==================================================================
      5) النحت داخل الفراغ (دورة مياه / مخزن) — في فضاء (t,d)
      ================================================================== */
+  /* تقسيم الحيّز إلى مستطيلات صافية:
+       [شريط رطب بكامل العمق] + [الفراغ مستطيلًا كاملًا]
+     الشريط الرطب يُقسَّم في العمق إلى خلايا (مغاسل/دورة مياه/ملابس/خزائن)
+     فتخرج كل الفراغات مستقيمة الأضلاع بلا تكسّرات.                      */
   function applyCarves(slot) {
     var it = slot.item;
     var out = { parts: [], minDim: Math.min(slot.w, slot.d), skipped: [] };
@@ -379,110 +422,68 @@
     var sgn = inner ? -1 : 1;
     var MIN = R.DEF.roomMinWidth;
 
-    /* يحاول إسكان مجموعة في ركن: يعيد {along, deep, parts:[{def,t0,t1}]} */
-    function fitBlock(block, avail) {
-      var want = block.parts.reduce(function (a2, x) { return a2 + x.w; }, 0);
-      var deep = Math.max.apply(null, block.parts.map(function (x) { return x.d; }));
-      var k = 1;
-      if (want > avail - MIN) k = (avail - MIN) / want;                 // تصغير متناسب
-      if (deep > dep - MIN) deep = dep - MIN;
-      if (k < 0.62 || deep < 1.45) {
-        /* لا تتسع المجموعة كاملة: نُبقي أهم جزء فقط (دورة المياه) */
-        var keep = block.parts[block.parts.length - 1];
-        if (block.group === 'guest') keep = block.parts[1] || block.parts[0];
-        var kw = Math.min(keep.w, avail - MIN), kd = Math.min(keep.d, dep - MIN);
-        if (kw < 1.45 || kd < 1.40) return null;
-        return { along: kw, deep: kd, reduced: true,
-                 parts: [{ def: keep, w: kw, d: kd }] };
+    var blocks = it.blocks || [];
+    var stripW = 0, cells = [];
+
+    if (blocks.length) {
+      /* عرض الشريط الرطب = أكبر عرض مطلوب، ولا يترك الفراغ أقل من حده الأدنى */
+      var want = 0;
+      blocks.forEach(function (bl) {
+        bl.parts.forEach(function (pp) { want = Math.max(want, pp.w); });
+      });
+      stripW = Math.min(want, w - Math.max(MIN, it.minDepth || MIN));
+      if (stripW < 1.45) { stripW = 0; blocks.forEach(function (bl) { out.skipped.push({ names: bl.parts.map(function (x) { return x.name; }).join(' + ') }); }); }
+    }
+
+    if (stripW > 0) {
+      /* خلايا الشريط في اتجاه العمق ابتداءً من الممر */
+      var seq = [];
+      blocks.forEach(function (bl) { bl.parts.forEach(function (pp) { seq.push(pp); }); });
+      var used = 0;
+      seq.forEach(function (pp, i) {
+        var need = pp.d;
+        var left = dep - used;
+        if (left < 1.40) { out.skipped.push({ names: pp.name }); return; }
+        /* آخر خلية تأخذ الباقي إن كان معقولًا */
+        var isLast = i === seq.length - 1;
+        var dcell = isLast ? left : Math.min(need, left - 1.40);
+        if (dcell < 1.40) dcell = Math.min(left, Math.max(1.40, need));
+        if (isLast && dcell > need * 1.9 && dcell - need >= 1.40) dcell = need;   // لا نضخّم الخلية
+        cells.push({ def: pp, d0: used, d1: used + dcell, w: stripW });
+        used += dcell;
+      });
+      /* بقية العمق تصبح خزائن/مخزن صغير */
+      if (dep - used >= 1.40) {
+        cells.push({
+          def: { id: 'closet', name: 'خزائن', kind: 'store', color: '#bcae9a' },
+          d0: used, d1: dep, w: stripW, filler: true
+        });
+        used = dep;
+      } else if (cells.length && dep - used > 0.02) {
+        cells[cells.length - 1].d1 = dep;                 // نمدّ الأخيرة لملء العمق
       }
-      var parts = block.parts.map(function (x) {
-        return { def: x, w: x.w * k, d: Math.min(x.d, deep), reduced: k < 0.995 };
+      cells.forEach(function (cc) {
+        cc.rect = [t0, t0 + stripW,
+          Math.min(d0 + sgn * cc.d0, d0 + sgn * cc.d1),
+          Math.max(d0 + sgn * cc.d0, d0 + sgn * cc.d1)];
+        cc.depth = cc.d1 - cc.d0;
+        cc.reduced = cc.def.w && (stripW < cc.def.w - 0.05);
       });
-      return { along: parts.reduce(function (a2, x) { return a2 + x.w; }, 0), deep: deep, parts: parts, reduced: k < 0.995 };
+      out.parts = cells;
     }
 
-    var A = null, B = null, avail = w;
-    (it.blocks || []).forEach(function (bl) {
-      if (bl.at === 't1' && !B) {
-        var r2 = fitBlock(bl, avail);
-        if (r2) { B = r2; avail -= r2.along; } else out.skipped.push(bl);
-      } else if (!A) {
-        var r1 = fitBlock(bl, avail);
-        if (r1) { A = r1; avail -= r1.along; } else out.skipped.push(bl);
-      } else if (!B) {
-        var r3 = fitBlock(bl, avail);
-        if (r3) { B = r3; avail -= r3.along; } else out.skipped.push(bl);
-      } else out.skipped.push(bl);
-    });
-    out.skipped = out.skipped.map(function (bl) {
-      return { names: bl.parts.map(function (x) { return x.name; }).join(' + '), group: bl.group };
-    });
+    /* الفراغ نفسه: مستطيل كامل بلا تكسّرات */
+    var rt0 = t0 + stripW, rt1 = t1;
+    out.remainderTD = [[rt0, slot.d0], [rt1, slot.d0], [rt1, slot.d1], [rt0, slot.d1]];
+    out.minDim = Math.min(rt1 - rt0, dep);
+    out.roomRectTD = { t0: rt0, t1: rt1, d0: slot.d0, d1: slot.d1, dir: sgn };
+    out.furnRect = { t0: rt0 + 0.06, t1: rt1 - 0.06, d0: 0.06, d1: dep - 0.06 };
 
-    var wa = A ? A.along : 0, da = A ? A.deep : 0;
-    var wb = B ? B.along : 0, db = B ? B.deep : 0;
-
-    /* إحداثيات الأجزاء داخل كل مجموعة */
-    function layParts(blk, startT, dir) {
-      if (!blk) return;
-      var cur = startT;
-      blk.parts.forEach(function (pp, i) {
-        var pt0 = dir > 0 ? cur : cur - pp.w;
-        pp.rect = [pt0, pt0 + pp.w, Math.min(d0, d0 + sgn * pp.d), Math.max(d0, d0 + sgn * pp.d)];
-        pp.order = i;
-        pp.host = it;
-        cur = dir > 0 ? cur + pp.w : cur - pp.w;
-      });
-    }
-    layParts(A, t0, 1);
-    layParts(B, t1, -1);
-    if (A) out.parts = out.parts.concat(A.parts);
-    if (B) out.parts = out.parts.concat(B.parts);
-    out.reduced = (A && A.reduced) || (B && B.reduced);
-
-    /* شكل الفراغ المتبقي (حرف L أو U) */
-    var pts = [];
-    if (!wa && !wb) {
-      out.remainderTD = [[t0, slot.d0], [t1, slot.d0], [t1, slot.d1], [t0, slot.d1]];
-      out.minDim = Math.min(w, dep);
-    } else {
-      pts.push([t0 + wa, d0]);
-      pts.push([t1 - wb, d0]);
-      if (wb > 0) { pts.push([t1 - wb, d0 + sgn * db]); pts.push([t1, d0 + sgn * db]); }
-      pts.push([t1, d1]); pts.push([t0, d1]);
-      if (wa > 0) { pts.push([t0, d0 + sgn * da]); pts.push([t0 + wa, d0 + sgn * da]); }
-      out.remainderTD = pts;
-      out.minDim = Math.max(0.1, Math.min(w - wa - wb > MIN ? w : w - Math.min(wa, wb), dep - Math.max(da, db)));
-    }
-    out.roomRectTD = { t0: t0 + wa, t1: t1 - wb, d0: Math.min(d0 + sgn * Math.max(da, db), d1), d1: d1, dir: sgn };
-    /* مستطيل الفرش بإحداثيات نسبية من جدار الباب */
-    out.furnRect = { t0: t0 + wa + 0.06, t1: t1 - wb - 0.06, d0: Math.max(da, db) + 0.06, d1: dep - 0.06 };
-
-    /* الباب على الممر بين المنحوتين (بعد الجدار بـ 0.20 م) */
-    var doorT = t0 + wa + R.DEF.bath.doorOffset;
-    if (doorT + 0.90 > t1 - wb) doorT = Math.max(t0 + wa + 0.05, (t0 + wa + t1 - wb) / 2 - 0.45);
-    out.doorTD = [[doorT, d0], [Math.min(doorT + 0.90, t1 - wb - 0.05), d0]];
+    /* الباب على الممر بعد الجدار بـ 0.20 م */
+    var doorT = rt0 + R.DEF.bath.doorOffset;
+    if (doorT + 0.90 > rt1) doorT = Math.max(rt0 + 0.05, (rt0 + rt1) / 2 - 0.45);
+    out.doorTD = [[doorT, d0], [Math.min(doorT + 0.90, rt1 - 0.05), d0]];
     out.doorSideD = d0;
-    return out;
-  }
-
-  /* أثاث دورة المياه: مغسلة ← كرسي ← مرشة على الضلع الأطول 2.70 بمقياس 0.90 */
-  function fixturesTD(rect, doorFrom, doorAtD0, alongDepth) {
-    if (alongDepth) return fixturesAlongDepth(rect, doorAtD0);
-    var b = R.DEF.bath, t0 = rect[0], t1 = rect[1], d0 = rect[2], d1 = rect[3];
-    var doorD = doorAtD0 ? d0 : d1;                       // جهة الباب
-    var wallD = doorAtD0 ? d1 : d0;                       // الأثاث على الجدار المقابل
-    var inward = doorAtD0 ? -1 : 1;
-    var along = t1 - t0, n = Math.min(3, Math.max(1, Math.floor(along / b.fixture + 0.05)));
-    var out = [], depth = 0.60;
-    for (var i = 0; i < n; i++) {
-      var a0 = t0 + i * b.fixture + 0.05, a1 = t0 + (i + 1) * b.fixture - 0.05;
-      if (a1 > t1) break;
-      out.push({
-        name: b.order[i],
-        rect: [a0, a1, Math.min(wallD, wallD + inward * depth) + 0.04, Math.max(wallD, wallD + inward * depth) - 0.04]
-      });
-    }
-    out.door = [t0 + b.doorOffset, Math.min(t0 + b.doorOffset + 0.80, t1 - 0.05), doorD];
     return out;
   }
 
@@ -552,7 +553,11 @@
     if (ctx.fillRatio) progNeed = progNeed * 1.45;
     var Freq = Math.min(ctx.allowedArea, envArea, Math.max(progNeed * (ctx._boost || 1), R.DEF.unitMinArea));
 
-    var ring = fitEnvelope(B, Freq, corrW, variant, entrySide, ctx.roomDepth || 4.80);
+    var v2 = Object.assign({}, variant, { _wallLoss: 0.10 + (ctx.wallExt || 0.20) });
+    v2._courtMode = ctx.courtMode || 'auto';
+    v2._courtArea = ctx.courtArea || 0;
+    if (ctx.courtMode === 'manual' && ctx.courtPoint) v2._courtPt = frame.toLocal(ctx.courtPoint);
+    var ring = fitEnvelope(B, Freq, corrW, v2, entrySide, (ctx.roomDepth || 4.80) + 0.10 + (ctx.wallExt || 0.20));
     var box = ring.box, court = ring.court;
     var bands = buildBands(box, court, corrW);
     if (!bands.length) return null;
@@ -572,7 +577,19 @@
     }
 
     /* البرنامج */
-    var items = prepareProgram(ctx.items, ctx.core, variant);
+    var srcItems = ctx.items;
+    if (ctx.zoneOrder && ctx.zoneOrder.length && global.Zoning) {
+      var rank = {};
+      ctx.zoneOrder.forEach(function (z, i) { rank[z] = i; });
+      srcItems = ctx.items.slice().sort(function (a, b) {
+        if ((a.unit || 0) !== (b.unit || 0)) return (a.unit || 0) - (b.unit || 0);
+        var ra = rank[global.Zoning.zoneOf(a.id).id], rb = rank[global.Zoning.zoneOf(b.id).id];
+        ra = ra === undefined ? 9 : ra; rb = rb === undefined ? 9 : rb;
+        if (ra !== rb) return ra - rb;
+        return (b.area || 0) - (a.area || 0);
+      });
+    }
+    var items = prepareProgram(srcItems, ctx.core, variant);
     var capacity = 0;
     rows.forEach(function (r) { if (r.depth >= R.DEF.roomMinWidth) capacity += r.length * r.depth; });
     var coreArea = ctx.core ? ctx.core.w * Math.min(ctx.core.l, rows[0] ? rows[0].depth : ctx.core.l) : 0;
@@ -595,7 +612,7 @@
       if (best) coreAt = { side: best.side, t: best.t, atStart: best.t < best.len / 2 };
     }
 
-    var fill = fillRing(rows, items, ordered, coreAt);
+    var fill = fillRing(rows, items, ordered, coreAt, 0.10 + (ctx.wallExt || 0.20));
 
     /* ---- بناء الكيانات الهندسية ---- */
     var courtTD = court.degenerate ? null : G.rect(court.x0, court.y0, court.w, court.h);
@@ -615,15 +632,22 @@
       var inner = slot.row && slot.row.face === 'inner';
       var doorD = inner ? slot.d1 : slot.d0, sgn = inner ? -1 : 1;
 
-      var roomLocal = td(band, cv.remainderTD);
+      var rr = cv.roomRectTD;
+      var net = netRectTD(band, rr.t0, rr.t1, rr.d0, rr.d1, massLocal, ctx.wallExt || 0.20);
+      var grossLocal = td(band, cv.remainderTD);                 // قبل خصم الجدران (لفحص التهوية)
+      var roomLocal = net ? net.poly : grossLocal;
       var clipped = G.clipToConvex(roomLocal, massLocal) || roomLocal;
       var a2 = G.area(clipped);
-      var ventFac = G.touchLength(clipped, massLocal, 0.12);
-      var ventCrt = courtTD ? G.touchLength(clipped, courtTD, 0.12) : 0;
+      var gClip = G.clipToConvex(grossLocal, massLocal) || grossLocal;
+      var ventFac = G.touchLength(gClip, massLocal, 0.12);
+      var ventCrt = courtTD ? G.touchLength(gClip, courtTD, 0.12) : 0;
       var room = {
         id: it.id, name: it.name, kind: it.kind, zone: it.zone, color: it.color,
         target: +(it.target || it.area).toFixed(2), area: +a2.toFixed(2),
-        w: +slot.w.toFixed(2), d: +slot.d.toFixed(2), minDim: +cv.minDim.toFixed(2),
+        w: +((net ? net.w : Math.abs(rr.t1 - rr.t0))).toFixed(2),
+        d: +((net ? net.d : slot.d)).toFixed(2),
+        grossW: +Math.abs(rr.t1 - rr.t0).toFixed(2), grossD: +slot.d.toFixed(2),
+        minDim: +Math.min(net ? net.w : cv.minDim, net ? net.d : slot.d).toFixed(2),
         band: band.side, needsVent: !!it.vent, ventLen: +(ventFac + ventCrt).toFixed(2),
         ventilated: (ventFac + ventCrt) >= 1.0,
         ventSource: ventFac >= 1.0 ? 'واجهة' : (ventCrt >= 1.0 ? 'منور/فناء' : '—'),
@@ -665,35 +689,47 @@
       }
 
       /* ---- الفراغات الرطبة والملابس ---- */
-      cv.parts.forEach(function (pp) {
-        var def = pp.def, rct = pp.rect;
-        var pl = mapTD(band, rct[0], rct[1], rct[2], rct[3]);
+      cv.parts.forEach(function (pp, pi) {
+        var def = pp.def, rct = pp.rect, depth = pp.depth;
+        var nw = netRectTD(band, rct[0], rct[1], rct[2], rct[3], massLocal, ctx.wallExt || 0.20);
+        var pl = nw ? nw.poly : mapTD(band, rct[0], rct[1], rct[2], rct[3]);
         var clw = G.clipToConvex(pl, massLocal) || pl;
-        var flip = (def.id === 'bath_full' || def.id === 'dress');
-        var depth = pp.d, nrect = { t0: rct[0], t1: rct[1], d0: 0, d1: depth };
+        var nrect = { t0: rct[0], t1: rct[1], d0: 0, d1: depth };
         var fx = global.Furnish ? global.Furnish.furnish(def.id, nrect) : [];
         var wet = {
           id: def.id, name: def.name, of: it.name, kind: def.kind, unit: it.unit || 0,
-          w: +(rct[1] - rct[0]).toFixed(2), d: +depth.toFixed(2),
-          area: +G.area(clw).toFixed(2), reduced: !!pp.reduced,
+          w: +((nw ? nw.w : rct[1] - rct[0])).toFixed(2), d: +((nw ? nw.d : depth)).toFixed(2),
+          area: +G.area(clw).toFixed(2), reduced: !!pp.reduced, filler: !!pp.filler,
           poly: frame.polyToWorld(clw), polyLocal: clw, color: def.color,
           fixtures: fx.map(function (f) {
-            var fa = flip ? depth - f.d1 : f.d0, fb = flip ? depth - f.d0 : f.d1;
-            return { name: f.kind, poly: frame.polyToWorld(mapTD(band, f.t0, f.t1, doorD + sgn * fa, doorD + sgn * fb)) };
+            return {
+              name: f.kind,
+              poly: frame.polyToWorld(mapTD(band, f.t0, f.t1,
+                doorD + sgn * (pp.d0 + f.d0), doorD + sgn * (pp.d0 + f.d1)))
+            };
           })
         };
-        /* الباب: المغاسل من الممر، ودورة مياه الضيافة من المغاسل،
-           والحمام المتكامل والملابس من داخل الفراغ */
+        /* الأبواب: المغاسل من الممر · دورة مياه الضيافة من المغاسل ·
+           الحمام المتكامل والملابس والخزائن من داخل الفراغ (الضلع المشترك) */
         var dOff = R.DEF.bath.doorOffset, dw = 0.80;
-        if (def.id === 'wash') {
-          wet.door = { a: frame.toWorld(band.point(rct[0] + dOff, doorD)), b: frame.toWorld(band.point(Math.min(rct[0] + dOff + dw, rct[1] - 0.05), doorD)), from: 'ممر' };
+        if (def.id === 'wash' || (pi === 0 && def.id === 'wc_guest')) {
+          var dA = doorD + sgn * pp.d0;
+          wet.door = {
+            a: frame.toWorld(band.point(rct[0] + dOff, dA)),
+            b: frame.toWorld(band.point(Math.min(rct[0] + dOff + dw, rct[1] - 0.05), dA)), from: 'الممر'
+          };
         } else if (def.id === 'wc_guest') {
-          var dm = doorD + sgn * (depth / 2);
-          wet.door = { a: frame.toWorld(band.point(rct[0], dm - 0.0)), b: frame.toWorld(band.point(rct[0], dm)), from: 'المغاسل', side: true,
-                       a2: frame.toWorld(band.point(rct[0], doorD + sgn * (depth * 0.25))), b2: frame.toWorld(band.point(rct[0], doorD + sgn * (depth * 0.25 + 0.75))) };
+          var dB = doorD + sgn * pp.d0;
+          wet.door = {
+            a: frame.toWorld(band.point(rct[0] + dOff, dB)),
+            b: frame.toWorld(band.point(Math.min(rct[0] + dOff + dw, rct[1] - 0.05), dB)), from: 'المغاسل'
+          };
         } else {
-          var dd = doorD + sgn * depth;
-          wet.door = { a: frame.toWorld(band.point(rct[0] + dOff, dd)), b: frame.toWorld(band.point(Math.min(rct[0] + dOff + dw, rct[1] - 0.05), dd)), from: 'الفراغ' };
+          var tEdge = rct[1], dm0 = pp.d0 + Math.max(0.15, (depth - dw) / 2);
+          wet.door = {
+            a: frame.toWorld(band.point(tEdge, doorD + sgn * dm0)),
+            b: frame.toWorld(band.point(tEdge, doorD + sgn * Math.min(dm0 + dw, pp.d1 - 0.05))), from: 'الفراغ'
+          };
         }
         wcs.push(wet);
       });
@@ -791,7 +827,7 @@
     var ventPct = needV.length ? needV.filter(function (r) { return r.ventilated; }).length / needV.length : 1;
     score += ventPct * 40;
     var devS = 0, devN = 0;
-    rooms.forEach(function (r) { if (!r.core && r.target > 0) { devS += Math.abs(r.area - r.target) / r.target; devN++; } });
+    rooms.forEach(function (r) { if (!r.core && r.target > 0 && isFinite(r.target)) { devS += Math.abs(r.area - r.target) / r.target; devN++; } });
     score += Math.max(0, 22 * (1 - Math.min(1, devN ? devS / devN : 1)));
     var viol = rooms.reduce(function (s, r) { return s + r.issues.length; }, 0);
     score -= viol * 5; score -= fill.unplaced.length * 12;
@@ -816,6 +852,7 @@
       score -= skippedBaths.filter(function (sk) { return /ملابس/.test(sk.what); }).length * 1.5;
     }
 
+    if (!isFinite(score)) score = 0;
     return {
       key: variant.key, label: variant.label, variant: variant,
       frame: frame, envLocal: envLocal, envelope: envPolyW, box: box,
@@ -830,7 +867,7 @@
         return { name: y.name, area: y.area, poly: frame.polyToWorld(G.rect(y.rect[0], y.rect[1], y.rect[2], y.rect[3])) };
       }),
       mass: frame.polyToWorld(massLocal), massLocal: massLocal,
-      unplaced: fill.unplaced, coreAt: coreAt,
+      unplaced: fill.unplaced, coreAt: coreAt, entries: ctx.entries || [],
       metrics: {
         envelopeArea: +envArea.toFixed(2), footprint: +footprint.toFixed(2),
         allowedArea: +ctx.allowedArea.toFixed(2), builtArea: +built.toFixed(2),

@@ -35,6 +35,13 @@
     bed:        { id: 'bed',       name: 'غرفة نوم',            zone: 4, area: 16, minW: 3.6, vent: true, kind: 'room', color: '#9a93c4', minDepth: 3.5, dims: [[4, 4], [4, 3.6], [3.6, 4]] },
     wc_common:  { id: 'wc_common', name: 'دورة مياه مشتركة',    zone: 4, area: 4.86, minW: 1.8, vent: false, kind: 'wc', color: '#8fb8c9' },
 
+    /* ---- ملحقات الفيلا ---- */
+    garage:     { id: 'garage',    name: 'كراج سيارة',          zone: 1, area: 18, minW: 3.0, minDepth: 5.5, vent: true, kind: 'service', color: '#9aa4ad', dims: [[3, 6], [6, 6]] },
+    driver:     { id: 'driver',    name: 'ملحق سائق',           zone: 3, area: 6.5, minW: 2.1, minDepth: 3.0, vent: true, wet: 'driverwc', kind: 'room', color: '#a89a86', dims: [[2.1, 3.1]] },
+    yard:       { id: 'yard',      name: 'حوش داخلي',           zone: 3, area: 20, minW: 3.0, vent: false, kind: 'court', color: '#cfe3d6' },
+    terrace:    { id: 'terrace',   name: 'سطح جلسات مكشوف',      zone: 3, area: 20, minW: 3.0, vent: false, kind: 'court', color: '#dfe8d2' },
+    family_up:  { id: 'family_up', name: 'صالة عائلة (ترفيهي)', zone: 3, area: 24, minW: 3.6, minDepth: 3.6, vent: true, kind: 'living', color: '#8fb07f', dims: [[5, 4], [6, 4]], open: true },
+
     /* ---- تجاري ---- */
     shop:       { id: 'shop',      name: 'محل تجاري',           zone: 1, area: 50, minW: 4.0, vent: true, kind: 'commercial', color: '#c98f8f', minDepth: 3.5 },
 
@@ -46,6 +53,7 @@
 
   /* الفراغات المنحوتة داخل الفراغ الأم (لا تُدرج بقائمة البرنامج) */
   var WET = {
+    driver_wc: { id: 'bath_full', name: 'دورة مياه السائق', kind: 'wc', color: '#8fb8c9', w: 2.10, d: 1.60 },
     wash:      { id: 'wash',      name: 'مغاسل',            kind: 'wash', color: '#8fb8c9', w: R.DEF.guestWash.w, d: R.DEF.guestWash.d },
     wc_guest:  { id: 'wc_guest',  name: 'دورة مياه (كرسي)', kind: 'wc',   color: '#8fb8c9', w: R.DEF.guestWC.w,   d: R.DEF.guestWC.d },
     bath_full: { id: 'bath_full', name: 'دورة مياه',        kind: 'wc',   color: '#8fb8c9', w: R.DEF.bath.l,      d: R.DEF.bath.w },
@@ -57,13 +65,14 @@
     if (wet === 'guest') return [WET.wash, WET.wc_guest];        // مغاسل + كرسي فقط
     if (wet === 'full')  return [WET.bath_full];                 // متكاملة
     if (wet === 'suite') return [WET.bath_full, WET.dress];      // متكاملة + ملابس
+    if (wet === 'driverwc') return [WET.driver_wc];               // 2.10 × 1.60
     return [];
   }
 
   /* ---------- برامج جاهزة حسب نوع المبنى ---------- */
   var PRESETS = {
     villa_ground: ['entry_sh', 'reception', 'guest_m', 'guest_w', 'dining', 'family', 'kitchen', 'maid', 'store'],
-    villa_upper:  ['family', 'master', 'bed_bath', 'bed', 'bed', 'laundry'],
+    villa_upper:  ['family_up', 'master', 'bed_bath', 'bed', 'bed', 'laundry'],
     apart_unit:   ['entry_sh', 'guest_m', 'dining', 'family', 'kitchen', 'master', 'bed_bath', 'bed'],
     duplex_lower: ['entry_sh', 'guest_m', 'dining', 'family', 'kitchen', 'store'],
     duplex_upper: ['family', 'master', 'bed_bath', 'bed'],

@@ -79,6 +79,18 @@
           <div class="row"><label>نسبة البناء %</label><input type="number" id="ratio" value="60" step="1" min="10" max="100"></div>
           <div class="row"><label>البروز بالأدوار (م)</label><input type="number" id="projection" value="1.25" step="0.05" min="0" max="2"></div>
         </div>
+        <div class="grid2">
+          <div class="row"><label>الفناء / المنور</label>
+            <select id="courtMode">
+              <option value="auto">تلقائي (حسب المساحة)</option>
+              <option value="manual">يدوي — أحدد موقعه بنقرة</option>
+              <option value="none">بدون فناء</option>
+            </select></div>
+          <div class="row"><label>مساحة الفناء (م²)</label><input type="number" id="courtArea" value="0" min="0" step="5"></div>
+        </div>
+        <div class="row">
+          <button class="btn sm" id="pickCourt">تحديد موقع الفناء على المخطط</button>
+        </div>
         <div class="row">
           <input type="checkbox" id="fillRatio">
           <label for="fillRatio" style="flex:1">استغلال كامل نسبة البناء (بدل تحجيم الكتلة على البرنامج)</label>
@@ -157,6 +169,24 @@
           <div class="row"><label></label><span class="hint" id="diningHint" style="margin:0"></span></div>
         </div>
         <div class="row">
+          <input type="checkbox" id="optGarage"><label for="optGarage" style="flex:1">كراج مغطى</label>
+          <select id="garageCars"><option value="1">سيارة</option><option value="2" selected>سيارتان</option></select>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="optDriver"><label for="optDriver" style="flex:1">ملحق سائق 2.10×3.10 بحمام 2.10×1.60</label>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="optYard"><label for="optYard" style="flex:1">حوش داخلي</label>
+          <input type="checkbox" id="optTerrace"><label for="optTerrace" style="flex:1">سطح جلسات</label>
+        </div>
+        <div class="row">
+          <label>نمط الفلل المتعددة</label>
+          <select id="villaPattern">
+            <option value="repeat">مكررة (نفس التوزيع)</option>
+            <option value="mirror">متلاصقة متعاكسة</option>
+          </select>
+        </div>
+        <div class="row">
           <button class="btn sm" id="pickCore">تحديد موقع السلم بنقطة على المخطط</button>
           <button class="btn sm ghost" id="clearCore" style="background:#eef1f4;color:#16202b">إلغاء التحديد</button>
         </div>
@@ -207,10 +237,19 @@
   <section id="stage">
     <div id="canvasWrap">
       <canvas id="cv"></canvas>
+      <canvas id="cvz" style="display:none"></canvas>
+      <div id="zoneBar">
+        <span class="zt">دايقرام الزونات — اسحب الزون لتغيير ترتيبه في المسار</span>
+        <button class="btn sm" id="zApply">تطبيق الترتيب على التصميم</button>
+        <button class="btn sm ghost" id="zReset" style="background:#eef1f4;color:#16202b">إعادة الترتيب</button>
+      </div>
       <div id="tools">
         <div id="floorTabs"></div>
         <div class="tb">
           <button id="zFit">ملء الشاشة</button><button id="zIn">+</button><button id="zOut">−</button>
+        </div>
+        <div class="tb">
+          <button id="btnZones">الزونات</button><button id="zFit">ملء الشاشة</button><button id="zIn">+</button><button id="zOut">−</button>
         </div>
         <input type="checkbox" id="layToggle" class="layToggleBox">
         <label for="layToggle" class="layToggleLbl">الطبقات</label>
@@ -225,6 +264,7 @@
 <nav id="mobileTabs" aria-label="تنقّل">
   <button type="button" data-view="plan" class="on"><span>▦</span>المخطط</button>
   <button type="button" data-view="inputs"><span>☰</span>المدخلات</button>
+  <button type="button" data-view="zones"><span>◎</span>الزونات</button>
   <button type="button" data-view="props"><span>❖</span>المقترحات</button>
   <button type="button" data-view="report"><span>▤</span>التقرير</button>
 </nav>
@@ -234,6 +274,7 @@
 <script src="./js/program.js"></script>
 <script src="./js/parking.js"></script>
 <script src="./js/furnish.js"></script>
+<script src="./js/zoning.js"></script>
 <script src="./js/layout.js"></script>
 <script src="./js/draw.js"></script>
 <script src="./js/dxf.js"></script>

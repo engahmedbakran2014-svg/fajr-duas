@@ -48,6 +48,10 @@
     if (dd === null) { w = W; h = H; dd = solveDepth(W, H, F); }
     if (dd === null) dd = Math.min(w, h) / 2;          // البصمة تغطي الكتلة كلها
     d = Math.max(dd, minBand);
+    /* تقريب عمق الشريط ليعطي عمق فراغ بلا كسور (4.00 / 5.00 / 3.60 …) */
+    var rdRaw = d - corrW;
+    var rdSnap = P.snapDepth(rdRaw, 0.60);
+    if (rdSnap >= MIN_BAND_EXTRA && rdSnap + corrW <= Math.min(w, h) / 2 - 0.5) d = rdSnap + corrW;
 
     /* أبعاد الفناء: حرة مع احترام 2.00 × 3.00 كحد أدنى */
     var cw = w - 2 * d, ch = h - 2 * d, degenerate = false;
@@ -93,6 +97,26 @@
     else if (entrySide === 'E') { var t1 = fx; fx = -fy; fy = t1; }
     var cx = box.minX + (box.w - cw) / 2 + fx * slackX;
     var cy = box.minY + (box.h - ch) / 2 + fy * slackY;
+
+    /* تقريب عمق كل شريط على حدة ليخرج بأبعاد بلا كسور (4.00 / 5.00 / 3.60 …) */
+    var GOOD = 3.60;                                     // أقل عمق فراغ مقبول
+    function snapGap(g, forceGood) {
+      var rd = g - corrW;
+      if (rd < MIN_BAND_EXTRA - 0.01) return g;          // شريط ضحل جدًا: يُترك كما هو
+      var sn = P.snapDepth(rd, 0.70);
+      if (forceGood && sn < GOOD) sn = GOOD;             // ارفعه إلى 3.60 إن أمكن
+      return Math.max(corrW + MIN_BAND_EXTRA, sn + corrW);
+    }
+    function tryGaps(force) {
+      var g2 = [snapGap(cy - box.minY, force), snapGap(box.maxY - (cy + ch), force),
+                snapGap(cx - box.minX, force), snapGap(box.maxX - (cx + cw), force)];
+      var nw = box.w - g2[2] - g2[3], nh = box.h - g2[0] - g2[1];
+      return (nw >= R.DEF.lightwellMinW && nh >= R.DEF.lightwellMinD) ? { g: g2, w: nw, h: nh } : null;
+    }
+    var got = tryGaps(true) || tryGaps(false);
+    if (got) {
+      cx = box.minX + got.g[2]; cy = box.minY + got.g[0]; cw = got.w; ch = got.h;
+    }
     return {
       box: box, yards: yardList(B, box),
       court: { x0: cx, y0: cy, x1: cx + cw, y1: cy + ch, w: cw, h: ch, area: cw * ch, degenerate: false }
@@ -127,12 +151,13 @@
         band.rows.push({ d0: corr, d1: D, depth: usable, face: 'outer' });
       } else {
         /* شريط عميق: ممر مزدوج التحميل — صف على الفناء وصف على الواجهة */
-        var di = R.clamp(usable / 2, MIN_BAND_EXTRA, maxRoomD);
-        var dout = Math.min(maxRoomD, usable - di);
+        var dout = P.snapDepth(R.clamp(usable / 2, MIN_BAND_EXTRA, maxRoomD), 0.70);
+        dout = R.clamp(dout, MIN_BAND_EXTRA, Math.min(maxRoomD, usable - MIN_BAND_EXTRA));
+        var di = usable - dout;
         band.corridorAt = [di, di + corr];
-        band.rows.push({ d0: di + corr, d1: di + corr + dout, depth: dout, face: 'outer' });
+        band.rows.push({ d0: di + corr, d1: D, depth: D - di - corr, face: 'outer' });
         band.rows.push({ d0: 0, d1: di, depth: di, face: 'inner' });
-        band.depthUsed = di + corr + dout;
+        band.depthUsed = D;
       }
       band.rows.forEach(function (r) { r.band = band; r.length = band.length; });
       bands.push(band);
@@ -226,11 +251,23 @@
       }
       function widthOf(it) {
         var need = it.target + (it.carveArea || 0);
-        var w = it.fixedW ? Math.max(it.fixedW, need / roomDepth) : need / roomDepth;
-        w = Math.max(w, it.minW || minW, minW);
-        if (it.carves.length) w = Math.max(w, it.carves[0].along + 1.10);
-        if (it.carves.length > 1) w = Math.max(w, it.carves[0].along + it.carves[1].along + 1.10);
-        return w;
+        if (it.fixedW) return Math.max(it.fixedW, need / roomDepth, it.minW || minW, minW);
+        var w = need / roomDepth;
+        /* الأبعاد المفضّلة: نختار الزوج الأقرب لعمق الشريط الفعلي */
+        if (it.dims && it.dims.length) {
+          var best = null;
+          it.dims.forEach(function (pair) {
+            [[pair[0], pair[1]], [pair[1], pair[0]]].forEach(function (o) {
+              if (Math.abs(o[1] - roomDepth) > 0.85) return;      // العمق غير مناسب
+              var sc = Math.abs(o[1] - roomDepth) * 1.6 + Math.abs(o[0] - w) * 0.5;
+              if (!best || sc < best.sc) best = { sc: sc, w: o[0] };
+            });
+          });
+          if (best) w = best.w;
+        }
+        w = P.snapWidth(w);                                       // بلا كسور
+        var need2 = it.blocks && it.blocks.length ? it.blocks[0].parts.reduce(function (a3, x) { return a3 + x.w; }, 0) + 1.10 : 0;
+        return Math.max(w, it.minW || minW, minW, need2);
       }
       while (queue.length && guard++ < 300) {
         var remain = limit - t;
@@ -240,6 +277,7 @@
         for (var qi = 0; qi < queue.length; qi++) {
           var cand = queue[qi];
           if (cand.core && roomDepth < 3.0) continue;
+          if ((cand.minDepth || 0) > roomDepth + 0.06) continue;   // عمق الشريط لا يناسب هذا الفراغ
           var cw = widthOf(cand);
           if (cw <= remain + 0.01) { pick = qi; w = cw; break; }
           if (qi === 0 && remain >= Math.max(cand.minW || minW, minW) * 1.15 && !cand.fixedW) {
@@ -259,13 +297,28 @@
       /* معايرة: توزيع البقية على الفراغات المرنة بحد أقصى 40% تمدّد */
       var left = limit - t;
       if (rowSlots.length && left > 0.05) {
-        var flexW = rowSlots.reduce(function (a2, s2) { return a2 + (s2.item.fixedW ? 0 : s2.w); }, 0);
-        var grow = flexW > 0 ? Math.min(left, flexW * 0.22) : 0;
-        var kk = flexW > 0 ? (flexW + grow) / flexW : 1;
+        /* التوزيع بزيادات 0.50 م حفاظًا على الأبعاد بلا كسور،
+           والبقية الصغيرة تذهب لفراغ الحركة المرن (بهو/مدخل) */
+        /* لا نُوسّع الفراغات ما دام هناك برنامج لم يُوزّع بعد */
+        var growable = queue.length ? [] : rowSlots.filter(function (s2) { return !s2.item.fixedW && !s2.item.core; });
+        var flexRooms = growable.filter(function (s2) { return s2.item.flex; });
+        var rem = left, guard2 = 0;
+        while (rem >= 0.5 - 1e-6 && growable.length && guard2++ < 80) {
+          var pick2 = null;
+          growable.forEach(function (s2) {
+            var ratio = s2.w * roomDepth / Math.max(1, s2.item.target);
+            if (!pick2 || ratio < pick2.r) pick2 = { s: s2, r: ratio };
+          });
+          if (!pick2 || pick2.r > 1.55) break;
+          pick2.s.w += 0.5; rem -= 0.5;
+        }
+        if (rem > 0.02 && !queue.length) {
+          var host2 = flexRooms[flexRooms.length - 1] || growable[growable.length - 1];
+          if (host2) { host2.w += rem; rem = 0; }
+        }
         var acc = placeCore && placeCore.t0 === 0 ? placeCore.t1 : 0;
         rowSlots.forEach(function (s2) {
           if (s2.item.core && placeCore) return;
-          if (!s2.item.fixedW) s2.w = s2.w * kk;
           s2.t0 = acc; acc += s2.w; s2.t1 = acc;
         });
         if (limit - acc > 0.3) leftovers.push({ band: band, t0: acc, t1: limit, d0: row.d0, d1: row.d1 });
@@ -274,6 +327,31 @@
       }
     });
     if (coreItem) queue.unshift(coreItem);
+
+    /* تمريرة ثانية متساهلة: توزيع ما تبقّى داخل الفراغات الحرة */
+    if (queue.length && leftovers.length) {
+      var rest = [];
+      leftovers.forEach(function (lo) {
+        var depth = Math.abs(lo.d1 - lo.d0), avail = lo.t1 - lo.t0, t2 = lo.t0;
+        if (depth < minW - 0.01) { rest.push(lo); return; }
+        var used = false, guard3 = 0;
+        while (queue.length && guard3++ < 40) {
+          var it2 = queue[0];
+          var w2 = Math.max(it2.minW || minW, minW, (it2.target + (it2.carveArea || 0)) / depth);
+          if (it2.fixedW) w2 = Math.max(w2, it2.fixedW);
+          if (w2 > lo.t1 - t2 + 0.01) {
+            if (lo.t1 - t2 >= Math.max(it2.minW || minW, minW)) w2 = lo.t1 - t2; else break;
+          }
+          slots.push({ item: it2, band: lo.band, row: { d0: lo.d0, d1: lo.d1, depth: depth, face: 'outer', band: lo.band, length: lo.band.length },
+                       t0: t2, t1: t2 + w2, d0: lo.d0, d1: lo.d1, w: w2, d: depth, relaxed: true });
+          queue.shift(); t2 += w2; used = true;
+        }
+        if (lo.t1 - t2 > 0.3) rest.push({ band: lo.band, t0: t2, t1: lo.t1, d0: lo.d0, d1: lo.d1 });
+        if (!used && lo.t1 - t2 <= 0.3) rest.push(lo);
+      });
+      leftovers = rest;
+    }
+
     slots.forEach(function (s2) {
       var k2 = s2.band.side;
       used[k2] = Math.max(used[k2] || 0, s2.t1);
@@ -472,7 +550,7 @@
     /* استغلال كامل النسبة: نسمح بتمدد البرنامج حتى 1.6 ضعف حاجته فقط،
        فلا تتضخم الفراغات بلا مبرر، ويذهب الفائض للفناء والأفنية الخارجية */
     if (ctx.fillRatio) progNeed = progNeed * 1.45;
-    var Freq = Math.min(ctx.allowedArea, envArea, Math.max(progNeed, R.DEF.unitMinArea));
+    var Freq = Math.min(ctx.allowedArea, envArea, Math.max(progNeed * (ctx._boost || 1), R.DEF.unitMinArea));
 
     var ring = fitEnvelope(B, Freq, corrW, variant, entrySide, ctx.roomDepth || 4.80);
     var box = ring.box, court = ring.court;
@@ -550,15 +628,23 @@
         ventilated: (ventFac + ventCrt) >= 1.0,
         ventSource: ventFac >= 1.0 ? 'واجهة' : (ventCrt >= 1.0 ? 'منور/فناء' : '—'),
         polyLocal: clipped, poly: frame.polyToWorld(clipped), core: !!it.core, unit: it.unit || 0,
-        door: { a: frame.toWorld(band.point(cv.doorTD[0][0], cv.doorTD[0][1])), b: frame.toWorld(band.point(cv.doorTD[1][0], cv.doorTD[1][1])) }
+        open: !!it.open,
+        door: it.open ? null : { a: frame.toWorld(band.point(cv.doorTD[0][0], cv.doorTD[0][1])), b: frame.toWorld(band.point(cv.doorTD[1][0], cv.doorTD[1][1])) }
       };
+      if (it.open) {
+        /* فراغ مفتوح على الممر: الضلع المشترك بلا جدار */
+        room.openEdge = {
+          a: frame.toWorld(band.point(cv.roomRectTD.t0, doorD)),
+          b: frame.toWorld(band.point(cv.roomRectTD.t1, doorD))
+        };
+      }
       room.issues = R.checkRoom(room);
       rooms.push(room);
 
       /* ---- فرش الفراغ ---- */
       if (!it.core && global.Furnish) {
         var fr = cv.furnRect;
-        global.Furnish.furnish(it.id, { t0: fr.t0, t1: fr.t1, d0: fr.d0, d1: fr.d1 }).forEach(function (f) {
+        global.Furnish.furnish(it.id, { t0: fr.t0, t1: fr.t1, d0: fr.d0, d1: fr.d1, persons: ctx.persons || 6 }).forEach(function (f) {
           furniture.push({
             kind: f.kind, of: room.name, unit: room.unit,
             poly: frame.polyToWorld(mapTD(band, f.t0, f.t1, doorD + sgn * f.d0, doorD + sgn * f.d1))
@@ -772,9 +858,26 @@
 
   function generate(ctx, count) {
     var out = [];
+    /* إن لم يتسع البرنامج نُكبّر الكتلة تدريجيًا حتى سقف النسبة المسموحة */
+    var BOOSTS = [1, 1.18, 1.40, 1.70];
     VARIANTS.forEach(function (v) {
-      try { var p = buildProposal(ctx, v); if (p) out.push(p); }
-      catch (e) { if (global.console) console.warn('تعذّر توليد المقترح ' + v.key + ': ' + e.message); }
+      var best = null;
+      for (var bi = 0; bi < BOOSTS.length; bi++) {
+        try {
+          var c2 = Object.assign({}, ctx, { _boost: BOOSTS[bi] });
+          var p = buildProposal(c2, v);
+          if (!p) break;
+          if (!best || p.unplaced.length < best.unplaced.length ||
+              (p.unplaced.length === best.unplaced.length && p.score > best.score)) best = p;
+          if (!p.unplaced.length) break;
+          /* توقف إذا بلغنا سقف الحيّز أو النسبة */
+          if (p.metrics.footprint >= Math.min(ctx.allowedArea, p.metrics.envelopeArea) - 1) break;
+        } catch (e) {
+          if (global.console) console.warn('تعذّر توليد المقترح ' + v.key + ': ' + e.message);
+          break;
+        }
+      }
+      if (best) out.push(best);
     });
     out.sort(function (a, b) { return b.score - a.score; });
     return out.slice(0, count || 6);

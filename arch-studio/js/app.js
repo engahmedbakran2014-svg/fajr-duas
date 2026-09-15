@@ -15,7 +15,7 @@
     parkingResult: null, parkingRequired: null,
     bldType: 'villa', floors: 2, unitsPerFloor: 1, hGround: 4.5, hTypical: 3.3,
     hvac: false, siteLevel: 0.45, elevator: true, elevKey: 'p8', corePoint: null, pickMode: false,
-    commArea: 0, unitArea: 180,
+    commArea: 0, unitArea: 180, persons: 6,
     heights: null, stairs: [], core: null,
     programs: {}, activeFloor: 0,
     corrW: 1.30, roomDepth: 4.8, wallMode: 'auto', riser: 0.16,
@@ -54,6 +54,7 @@
     S.elevator = S.elevKey !== '0';
     S.commArea = num('commArea', 0);
     S.unitArea = num('unitArea', 180);
+    S.persons = Math.max(2, Math.round(num('persons', 6)));
     S.corrW = Math.max(R.DEF.corridorMin, num('corrW', 1.3));
     S.roomDepth = num('roomDepth', 4.8);
     S.wallMode = $('wallMode').value;
@@ -207,6 +208,7 @@
         if (!base) return;
         var it = Object.assign({}, base);
         it.area = row.area || base.area;
+        if (base.byPersons) it.area = Math.max(it.area, P.diningForPersons(S.persons).area);
         it.unit = units > 1 ? (u + 1) : 0;
         if (units > 1) it.name = base.name + ' (و' + (u + 1) + ')';
         items.push(it);
@@ -226,7 +228,7 @@
       envelope: env, allowedArea: S.allowedArea, items: items,
       core: S.floors > 1 ? S.core : null, stair: stair,
       entrySide: entrySideFor(env), corridorWidth: S.corrW,
-      roomDepth: S.roomDepth, fillRatio: S.fillRatio, corePoint: S.corePoint
+      roomDepth: S.roomDepth, fillRatio: S.fillRatio, corePoint: S.corePoint, persons: S.persons
     }, 8);
     S.chosen = 0;
   }
@@ -388,6 +390,14 @@
         });
         h.push('</table>');
       }
+      var dnr = P.diningForPersons(S.persons);
+      h.push('<h3>معايير الأبعاد والفرش</h3><div class="kv">');
+      kv(h, 'عدد الأفراد', S.persons + ' فرد');
+      kv(h, 'كراسي صالة الطعام', dnr.chairs + ' كرسي · طاولة ' + dnr.tableL + ' × ' + dnr.tableW + ' م');
+      kv(h, 'غرف النوم', '4.00 × 4.00 م (أقل عرض 3.60 م)');
+      kv(h, 'المجالس', '4×5 حتى 4×6 أو 5×7 م');
+      kv(h, 'صالة المعيشة', '4 × 5 م — مفتوحة على الممر بلا جدار');
+      h.push('</div>');
       h.push('<h3>المجموعات الصحية</h3><div class="hint">زون الضيافة: مغاسل خارجية + دورة مياه بكرسي فقط (بلا فرش مكتمل). الفراغات الخاصة: دورة مياه متكاملة (مغسلة + كرسي + مرشة) بمقياس 0.90 م على الضلع الأطول.</div>');
       h.push('<h3>مطابقة الاشتراطات</h3><ul class="chk">');
       chk(h, S.setbacks.every(function (v, i) {
@@ -544,6 +554,9 @@
     $('parkInfo').innerHTML = '<span class="pill ' + (ok ? 'ok' : 'bad') + '">المطلوب ' + S.parkingRequired.total +
       ' · المحقق ' + S.parkingResult.count + '</span>';
     var f = activeFloorInfo();
+    var dn = P.diningForPersons(S.persons);
+    var dh = $('diningHint');
+    if (dh) dh.textContent = 'صالة الطعام: ' + dn.chairs + ' كرسي · طاولة ' + dn.tableL + '×' + dn.tableW + ' م';
     $('heightInfo').innerHTML =
       '<span class="pill">ارتفاع المبنى ' + S.heights.totalHeight.toFixed(2) + ' م</span>' +
       '<span class="pill">المتكرر ' + S.heights.typicalHeight.toFixed(2) + ' م</span>' +
@@ -638,7 +651,7 @@
   function bind() {
     ['plotMode', 'pw', 'ph', 'gridSize', 'ratio', 'projection', 'fillRatio', 'parkOn', 'parkType', 'parkAngle',
       'stallW', 'stallL', 'parkOpt', 'bldType', 'floors', 'unitsPerFloor', 'hGround', 'hTypical', 'hvac',
-      'siteLevel', 'elev', 'commArea', 'unitArea', 'corrW', 'roomDepth', 'wallMode', 'riser'
+      'siteLevel', 'elev', 'commArea', 'unitArea', 'persons', 'corrW', 'roomDepth', 'wallMode', 'riser'
     ].forEach(function (id) {
       var el = $(id);
       el.addEventListener('change', function () {

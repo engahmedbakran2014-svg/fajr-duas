@@ -89,24 +89,37 @@
   /* ============================================================
      صالة طعام — طاولة وسط بكراسٍ حولها
      ============================================================ */
+  /* صالة الطعام: عدد الكراسي = عدد الأفراد، والطاولة تُقاس عليهم */
   function dining(r) {
     var out = [], w = r.t1 - r.t0, dep = r.d1 - r.d0;
     if (w < 2.4 || dep < 2.4) return out;
-    var tw = Math.min(2.40, w - 1.50), tdp = Math.min(1.10, dep - 1.50);
-    if (tw < 0.9 || tdp < 0.6) return out;
-    var t0 = r.t0 + (w - tw) / 2, d0 = r.d0 + (dep - tdp) / 2;
-    out.push(F('table', t0, d0, tw, tdp));
-    var n = Math.max(2, Math.floor(tw / 0.62)), cw = 0.46, gap = tw / n;
-    for (var i = 0; i < n; i++) {
-      var ct = t0 + gap * (i + 0.5) - cw / 2;
-      out.push(F('chair', ct, d0 - 0.50, cw, 0.44));
-      out.push(F('chair', ct, d0 + tdp + 0.06, cw, 0.44));
+    var persons = Math.max(2, r.persons || 6);
+    var seatPitch = 0.65, endSeats = persons >= 8 ? 2 : (persons >= 6 ? 0 : 0);
+    var sideSeats = persons - endSeats, perSide = Math.ceil(sideSeats / 2);
+    var tw = Math.max(1.20, perSide * seatPitch), tdp = 1.00;
+    var along = w >= dep;                                  // اتجاه الطاولة مع الضلع الأطول
+    var TW = along ? tw : tdp, TD = along ? tdp : tw;
+    if (TW > w - 1.60) { TW = Math.max(1.0, w - 1.60); }
+    if (TD > dep - 1.60) { TD = Math.max(0.9, dep - 1.60); }
+    var t0 = r.t0 + (w - TW) / 2, d0 = r.d0 + (dep - TD) / 2;
+    out.push(F('table', t0, d0, TW, TD, { seats: persons }));
+    var cw = 0.46, placed = 0;
+    var nLong = Math.max(1, Math.floor((along ? TW : TD) / seatPitch));
+    for (var i = 0; i < nLong && placed < sideSeats; i++) {
+      if (along) {
+        var ct = t0 + (TW / nLong) * (i + 0.5) - cw / 2;
+        out.push(F('chair', ct, d0 - 0.50, cw, 0.44)); placed++;
+        if (placed < sideSeats) { out.push(F('chair', ct, d0 + TD + 0.06, cw, 0.44)); placed++; }
+      } else {
+        var cd = d0 + (TD / nLong) * (i + 0.5) - cw / 2;
+        out.push(F('chair', t0 - 0.50, cd, 0.44, cw)); placed++;
+        if (placed < sideSeats) { out.push(F('chair', t0 + TW + 0.06, cd, 0.44, cw)); placed++; }
+      }
     }
-    var m = Math.max(1, Math.floor(tdp / 0.62));
-    for (var j = 0; j < m; j++) {
-      var cd = d0 + (tdp / m) * (j + 0.5) - cw / 2;
-      out.push(F('chair', t0 - 0.50, cd, 0.44, cw));
-      out.push(F('chair', t0 + tw + 0.06, cd, 0.44, cw));
+    for (var e = 0; e < endSeats && placed < persons; e++) {
+      if (along) out.push(F('chair', e ? t0 + TW + 0.06 : t0 - 0.50, d0 + TD / 2 - cw / 2, 0.44, cw));
+      else out.push(F('chair', t0 + TW / 2 - cw / 2, e ? d0 + TD + 0.06 : d0 - 0.50, cw, 0.44));
+      placed++;
     }
     return out;
   }
@@ -233,6 +246,7 @@
 
   function furnish(id, rect) {
     var fn = MAP[id];
+    if (id === 'dining' && rect && rect.persons === undefined) rect.persons = 6;
     if (!fn) return [];
     try { return fn(rect) || []; } catch (e) { return []; }
   }

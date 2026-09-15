@@ -362,7 +362,18 @@
       pr.corridors.forEach(function (cr) { fillPoly(c, v, cr.poly, THEME.corridor, 0.95); });
       pr.rooms.forEach(function (r) {
         fillPoly(c, v, r.poly, r.color || '#ddd', r.core ? 0.55 : 0.42);
-        strokePoly(c, v, r.poly, '#6c7680', 1.1);
+        if (r.open && r.openEdge) {
+          /* فراغ مفتوح على الممر: نرسم كل الأضلاع عدا الضلع المشترك */
+          var om = { x: (r.openEdge.a.x + r.openEdge.b.x) / 2, y: (r.openEdge.a.y + r.openEdge.b.y) / 2 };
+          for (var i = 0; i < r.poly.length; i++) {
+            var a = r.poly[i], b = r.poly[(i + 1) % r.poly.length];
+            var m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            if (G.dist(m, om) < 0.35) continue;
+            line(c, v, a, b, '#6c7680', 1.1);
+          }
+        } else {
+          strokePoly(c, v, r.poly, '#6c7680', 1.1);
+        }
       });
       pr.wcs.forEach(function (wc) {
         fillPoly(c, v, wc.poly, wc.color || '#8fb8c9', wc.kind === 'dress' ? 0.30 : 0.38);

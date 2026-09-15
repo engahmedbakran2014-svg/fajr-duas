@@ -1,0 +1,14 @@
+{
+  "name": "استوديو التصميم المعماري — الفكرة المبدئية",
+  "short_name": "استوديو معماري",
+  "description": "تصميم الفكرة المبدئية: أبعاد الأرض والارتدادات ونسبة البناء والمواقف ومقترحات توزيع الأدوار مع تصدير صورة و DXF",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16202b",
+  "theme_color": "#16202b",
+  "orientation": "landscape",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": []
+}

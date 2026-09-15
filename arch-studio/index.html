@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>استوديو التصميم المعماري — الفكرة المبدئية</title>
+<meta name="description" content="تطبيق هندسي لتصميم الفكرة المبدئية: أبعاد الأرض، الارتدادات، نسبة البناء، المواقف، الارتفاعات، ومقترحات توزيع الأدوار مع تصدير صورة و DXF">
+<meta name="theme-color" content="#16202b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="./manifest.json">
+<link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+
+<header>
+  <h1>استوديو التصميم المعماري</h1>
+  <span class="sub">الفكرة المبدئية · الارتدادات · المواقف · توزيع الأدوار</span>
+  <span class="spacer"></span>
+  <button class="btn" id="btnGen">توليد المقترحات</button>
+  <button class="btn ghost" id="btnReport">التقرير</button>
+  <button class="btn ghost" id="btnPng">تصدير صورة PNG</button>
+  <button class="btn ghost" id="btnDxf">تصدير AutoCAD DXF</button>
+</header>
+
+<main>
+  <!-- ======================= لوحة المدخلات ======================= -->
+  <aside id="side">
+
+    <details class="sec" open>
+      <summary><span class="n">1</span> حدود الأرض والأبعاد</summary>
+      <div class="body">
+        <div class="row">
+          <label>طريقة الإدخال</label>
+          <select id="plotMode">
+            <option value="rect">مستطيل (عرض × عمق)</option>
+            <option value="coords">إحداثيات (X,Y) بالمتر</option>
+          </select>
+        </div>
+        <div id="rectInputs">
+          <div class="grid2">
+            <div class="row"><label>العرض (م)</label><input type="number" id="pw" value="25" step="0.1" min="5"></div>
+            <div class="row"><label>العمق (م)</label><input type="number" id="ph" value="30" step="0.1" min="5"></div>
+          </div>
+        </div>
+        <div id="coordInputs" style="display:none">
+          <div class="hint">أدخل إحداثيات أركان الأرض بالترتيب (عكس عقارب الساعة أو معها). الوحدة: متر.</div>
+          <table class="t" id="coordTable"><thead><tr><th>#</th><th>X</th><th>Y</th><th></th></tr></thead><tbody></tbody></table>
+          <div class="row" style="margin-top:6px">
+            <button class="btn sm" id="addPt">+ إضافة ركن</button>
+            <button class="btn sm ghost" id="loadRect" style="background:#eef1f4;color:#16202b">تعبئة من المستطيل</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>شبكة الرسم</label>
+          <select id="gridSize"><option value="1">1 متر</option><option value="2">2 متر</option><option value="0.5">0.5 متر</option></select>
+        </div>
+        <div id="plotInfo" class="hint"></div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">2</span> تحديد الشوارع والجار على الكروكي</summary>
+      <div class="body">
+        <div class="hint">حدّد نوع كل ضلع من أضلاع الأرض: شارع (مع عرضه) أو جار. ارتداد الشارع = العرض ÷ 5 (لا يقل عن 3 م ولا يزيد عن 6 م)، وارتداد الجار 2 م.</div>
+        <table class="t" id="edgeTable">
+          <thead><tr><th>الضلع</th><th>الطول</th><th>النوع</th><th>عرض الشارع</th><th>اسم/وصف</th><th>مواقف</th><th>ارتداد إضافي</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">3</span> الارتدادات ونسبة البناء</summary>
+      <div class="body">
+        <div class="grid2">
+          <div class="row"><label>نسبة البناء %</label><input type="number" id="ratio" value="60" step="1" min="10" max="100"></div>
+          <div class="row"><label>البروز بالأدوار (م)</label><input type="number" id="projection" value="1.25" step="0.05" min="0" max="2"></div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="fillRatio">
+          <label for="fillRatio" style="flex:1">استغلال كامل نسبة البناء (بدل تحجيم الكتلة على البرنامج)</label>
+        </div>
+        <div id="setbackInfo"></div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">4</span> المواقف</summary>
+      <div class="body">
+        <div class="row">
+          <input type="checkbox" id="parkOn" checked><label for="parkOn" style="flex:1">تصميم المواقف داخل الارتداد</label>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>نوع الموقف</label>
+            <select id="parkType">
+              <option value="perp">عمودي 90° (ارتداد 6 م)</option>
+              <option value="angle">زاوية 45–60° (ارتداد 4–5 م)</option>
+              <option value="parallel">موازي (ارتداد 3 م)</option>
+            </select></div>
+          <div class="row"><label>الزاوية°</label><input type="number" id="parkAngle" value="45" min="45" max="60" step="5"></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>عرض الموقف</label><input type="number" id="stallW" value="2.8" step="0.1"></div>
+          <div class="row"><label>طول الموقف</label><input type="number" id="stallL" value="5.5" step="0.1"></div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="parkOpt" checked>
+          <label for="parkOpt" style="flex:1">زيادة الارتداد تلقائيًا لتحقيق العدد المطلوب</label>
+        </div>
+        <div class="hint">المعيار: كل 50 م² تجاري = موقف · كل وحدة سكنية 180 م² فأقل = موقف.</div>
+        <div id="parkInfo"></div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">5</span> الأدوار والارتفاعات</summary>
+      <div class="body">
+        <div class="row">
+          <label>نوع المبنى</label>
+          <select id="bldType">
+            <option value="villa">فيلا سكنية</option>
+            <option value="duplex">فيلتين (دوبلكس)</option>
+            <option value="apart">عمارة سكنية</option>
+            <option value="mixed">تجاري أرضي + سكني</option>
+          </select>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>عدد الأدوار</label><input type="number" id="floors" value="2" min="1" max="12"></div>
+          <div class="row"><label>وحدات/دور</label><input type="number" id="unitsPerFloor" value="1" min="1" max="6"></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>ارتفاع الأرضي</label><input type="number" id="hGround" value="4.5" step="0.05" min="4.5" max="5.75"></div>
+          <div class="row"><label>المتكرر</label><input type="number" id="hTypical" value="3.3" step="0.05" min="2.8"></div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="hvac"><label for="hvac" style="flex:1">إضافة تكييف (+0.60 م ← 3.90 م للدور المتكرر)</label>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>منسوب الأرضي عن الطريق</label><input type="number" id="siteLevel" value="0.45" step="0.05" min="0" max="2"></div>
+          <div class="row"><label>مصعد</label><select id="elev"><option value="1">نعم 1.80×1.80</option><option value="0">لا</option></select></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>مساحة تجارية (م²)</label><input type="number" id="commArea" value="0" step="10" min="0"></div>
+          <div class="row"><label>مساحة الوحدة (م²)</label><input type="number" id="unitArea" value="180" step="10" min="60"></div>
+        </div>
+        <div id="heightInfo"></div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">6</span> برنامج الدور (الفراغات)</summary>
+      <div class="body">
+        <div class="row">
+          <label>الدور</label><select id="floorSel"></select>
+          <button class="btn sm" id="applyPreset">تحميل برنامج جاهز</button>
+        </div>
+        <table class="t" id="progTable">
+          <thead><tr><th>الفراغ</th><th>المساحة م²</th><th>أقل عرض</th><th>د.مياه</th><th>تهوية</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="row" style="margin-top:6px">
+          <select id="addSpace" style="flex:2"></select>
+          <button class="btn sm" id="btnAddSpace">+ إضافة</button>
+        </div>
+        <div class="hint">الحد الأدنى للفراغ السكني: عرض 2.10 م ومساحة 6.50 م². كل غرفة نوم/مطبخ/صالة تحتاج تهوية طبيعية على واجهة أو على منور 2×3 م (6 م²).</div>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary><span class="n">7</span> معايير متقدمة</summary>
+      <div class="body">
+        <div class="grid2">
+          <div class="row"><label>عرض الممر (م)</label><input type="number" id="corrW" value="1.30" step="0.05" min="1.2"></div>
+          <div class="row"><label>عمق الشريط المفضل</label><input type="number" id="roomDepth" value="4.8" step="0.1" min="3.3" max="7"></div>
+        </div>
+        <div class="grid2">
+          <div class="row"><label>الجدار الخارجي</label>
+            <select id="wallMode"><option value="auto">تلقائي حسب الارتفاع</option><option value="0.2">20 سم</option><option value="0.3">30 سم</option></select></div>
+          <div class="row"><label>القائم (م)</label><input type="number" id="riser" value="0.16" step="0.005" min="0.15" max="0.16"></div>
+        </div>
+        <div class="hint">قاعدة الجدار: إذا زاد ارتفاع الدور عن 3.30 م يكون الجدار الخارجي 30 سم، وإلا 20 سم. السلم: قلبة 1.20 م، نايم 0.30 م، قائم 0.15–0.16 م، وبحد أقصى 14 درجة متواصلة في الاتجاه الواحد.</div>
+      </div>
+    </details>
+
+  </aside>
+
+  <!-- ======================= منطقة الرسم ======================= -->
+  <section id="stage">
+    <div id="canvasWrap">
+      <canvas id="cv"></canvas>
+      <div id="tools">
+        <div id="floorTabs"></div>
+        <div class="tb">
+          <button id="zFit">ملء الشاشة</button><button id="zIn">+</button><button id="zOut">−</button>
+        </div>
+        <div class="lay" id="layers"></div>
+      </div>
+    </div>
+    <div id="props"></div>
+    <div id="report"></div>
+  </section>
+</main>
+
+<script src="./js/geom.js"></script>
+<script src="./js/rules.js"></script>
+<script src="./js/program.js"></script>
+<script src="./js/parking.js"></script>
+<script src="./js/layout.js"></script>
+<script src="./js/draw.js"></script>
+<script src="./js/dxf.js"></script>
+<script src="./js/app.js"></script>
+<script>if("serviceWorker" in navigator&&location.protocol!=="file:"){addEventListener("load",function(){navigator.serviceWorker.register("./sw.js").catch(function(){});});}</script>
+</body>
+</html>

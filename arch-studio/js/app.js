@@ -299,7 +299,10 @@
       var sc = document.createElement('div'); sc.className = 'sc';
       sc.textContent = 'تقييم ' + p.score + ' · تهوية ' + p.metrics.ventPct + '% · بصمة ' + p.metrics.footprint + ' م²';
       d.appendChild(sc);
-      d.onclick = function () { S.chosen = i; renderProps(); draw(); renderReport(); };
+      d.onclick = function () {
+        S.chosen = i; renderProps(); draw(); renderReport();
+        if (isPhone()) setView('plan');
+      };
       box.appendChild(d);
 
       var cc = c.getContext('2d'), v2 = new D.View(c); v2._dpr = 1;
@@ -676,6 +679,78 @@
   }
 
   /* ============================================================
+     التجاوب: شريط التبويب وقياس الترويسة ولمس المخطط
+     ============================================================ */
+  function isPhone() { return window.matchMedia('(max-width:860px)').matches; }
+
+  function setView(v) {
+    document.body.dataset.view = v;
+    var tabs = document.querySelectorAll('#mobileTabs button');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('on', tabs[i].dataset.view === v);
+    if (v === 'plan') requestAnimationFrame(function () { draw(); });
+    if (v === 'report') renderReport();
+  }
+
+  function measureHeader() {
+    var hd = document.querySelector('header');
+    if (hd) document.documentElement.style.setProperty('--hdrH', hd.offsetHeight + 'px');
+  }
+
+  function bindTabs() {
+    var tabs = document.querySelectorAll('#mobileTabs button');
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].addEventListener('click', function () { setView(this.dataset.view); });
+    }
+    setView('plan');
+  }
+
+  /* لمس: إصبع واحد للتحريك، إصبعان للتكبير */
+  function bindTouch() {
+    var st = null;
+    function pt(t) { var r = cv.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; }
+    function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+    function gap(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+    cv.addEventListener('touchstart', function (e) {
+      if (S.pickMode) return;
+      if (e.touches.length === 1) {
+        var p0 = pt(e.touches[0]);
+        st = { mode: 'pan', p: p0, ox: view.ox, oy: view.oy, moved: 0 };
+      } else if (e.touches.length === 2) {
+        var a = pt(e.touches[0]), b = pt(e.touches[1]);
+        st = { mode: 'zoom', g: gap(a, b), c: mid(a, b), scale: view.scale, ox: view.ox, oy: view.oy, moved: 99 };
+      }
+    }, { passive: true });
+
+    cv.addEventListener('touchmove', function (e) {
+      if (!st || S.pickMode) return;
+      if (st.mode === 'pan' && e.touches.length === 1) {
+        var p1 = pt(e.touches[0]);
+        var dx = p1.x - st.p.x, dy = p1.y - st.p.y;
+        st.moved = Math.max(st.moved, Math.hypot(dx, dy));
+        if (st.moved < 6) return;
+        e.preventDefault();
+        view.ox = st.ox + dx; view.oy = st.oy - dy;
+        draw();
+      } else if (st.mode === 'zoom' && e.touches.length === 2) {
+        e.preventDefault();
+        var a = pt(e.touches[0]), b = pt(e.touches[1]);
+        var g2 = gap(a, b);
+        if (st.g < 8) return;
+        var before = view.s2w(st.c);
+        view.scale = R.clamp(st.scale * (g2 / st.g), 0.8, 400);
+        var after = view.s2w(st.c);
+        view.ox = st.ox + (after.x - before.x) * view.scale;
+        view.oy = st.oy + (after.y - before.y) * view.scale;
+        draw();
+      }
+    }, { passive: false });
+
+    cv.addEventListener('touchend', function () { st = null; }, { passive: true });
+    cv.addEventListener('touchcancel', function () { st = null; }, { passive: true });
+  }
+
+  /* ============================================================
      الأحداث
      ============================================================ */
   function bind() {
@@ -707,13 +782,20 @@
       renderCoordTable(); refresh(true);
     };
     $('loadRect').onclick = function () { fillCoordsFromRect(); renderCoordTable(); refresh(true); };
-    $('btnGen').onclick = function () { refresh(false); $('report').classList.add('on'); };
-    $('btnReport').onclick = function () { $('report').classList.toggle('on'); };
+    $('btnGen').onclick = function () {
+      refresh(false);
+      if (isPhone()) setView('props'); else $('report').classList.add('on');
+    };
+    $('btnReport').onclick = function () {
+      if (isPhone()) { setView(document.body.dataset.view === 'report' ? 'plan' : 'report'); return; }
+      $('report').classList.toggle('on');
+    };
     $('btnPng').onclick = exportPNG;
     $('btnDxf').onclick = exportDXF;
     $('pickCore').onclick = function () {
       S.pickMode = true; cv.style.cursor = 'crosshair';
       this.textContent = 'انقر على المخطط لتحديد الموقع…';
+      if (isPhone()) setView('plan');
     };
     $('clearCore').onclick = function () {
       S.corePoint = null; S.pickMode = false; cv.style.cursor = '';
@@ -746,7 +828,10 @@
       e.preventDefault();
       zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.12 : 1 / 1.12);
     }, { passive: false });
-    window.addEventListener('resize', draw);
+    window.addEventListener('resize', function () { measureHeader(); draw(); });
+    window.addEventListener('orientationchange', function () {
+      setTimeout(function () { measureHeader(); view.fit(S.plot, 28, 5.0); draw(); }, 250);
+    });
   }
 
   function zoomAt(px, py, k) {
@@ -774,8 +859,15 @@
       o.textContent = c.name + ' (' + c.area + ' م²)';
       sel.appendChild(o);
     });
-    renderLayers(); renderCoordTable(); bind();
+    renderLayers(); renderCoordTable(); bind(); bindTabs(); bindTouch();
+    measureHeader();
+    if (isPhone()) {
+      /* على الجوال: نُبقي القسم الأول مفتوحًا فقط لتقليل التمرير */
+      var secs = document.querySelectorAll('#side details.sec');
+      for (var i = 1; i < secs.length; i++) secs[i].open = false;
+    }
     refresh(true);
+    setTimeout(function () { measureHeader(); view.fit(S.plot, 28, 5.0); draw(); }, 120);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

@@ -148,8 +148,114 @@ ul.chk li.warn::before{content:'! ';color:#8a6414}
   #tools .lay{display:none;flex-basis:100%}
   .layToggleBox:checked~.lay{display:grid;grid-template-columns:repeat(3,1fr)}
 }
-@media (max-width:1000px){
-  main{flex-direction:column}
-  #side{width:auto;flex:0 0 auto;max-height:46vh;order:2;border-inline-start:0;border-top:1px solid var(--line)}
-  #stage{order:1;min-height:52vh}
+/* (استُبدلت نقاط التوقف القديمة بنظام التجاوب في نهاية الملف) */
+
+/* ============================================================
+   التجاوب الكامل: جوال / لوحي / كمبيوتر
+   ============================================================ */
+.tscroll{ overflow-x:auto; -webkit-overflow-scrolling:touch; }
+.tscroll table.t{ min-width:100%; }
+
+#mobileTabs{ display:none; }
+
+.btn .s{ display:none; }
+
+/* ---------- لوحي ---------- */
+@media (max-width:1180px) and (min-width:781px){
+  #side{ width:308px; flex:0 0 308px; }
+  header h1{ font-size:15px; }
+  header .sub{ display:none; }
+  header .btn{ padding:7px 11px; font-size:12px; }
+}
+
+/* ---------- جوال ---------- */
+@media (max-width:780px){
+  :root{ --tabH:58px; }
+  body{ overflow:hidden; }
+  header{ padding:8px 12px; gap:7px; flex-wrap:wrap; }
+  header h1{ font-size:15.5px; flex:1 1 auto; }
+  header .sub{ display:none; }
+  header .spacer{ display:none; }
+  header .btn{ padding:8px 10px; font-size:12px; min-height:38px; flex:0 0 auto; }
+  header .btn .l{ display:none; }
+  header .btn .s{ display:inline; }
+  header #btnReport{ display:none; }          /* يُفتح من شريط التبويب */
+  header #btnGen{ order:2; }
+
+  main{ flex-direction:column; position:relative; }
+  #stage{ order:1; flex:1 1 auto; min-height:0; }
+  #canvasWrap{ min-height:0; }
+
+  /* اللوحات تصبح شاشات كاملة يتنقّل بينها شريط التبويب */
+  #side, #props, #report{
+    position:fixed; inset-inline:0; top:var(--hdrH,54px); bottom:var(--tabH);
+    width:auto; max-width:none; max-height:none; height:auto;
+    overflow-y:auto; -webkit-overflow-scrolling:touch;
+    z-index:40; background:var(--panel); display:none; border:0;
+  }
+  body[data-view="inputs"] #side{ display:block; }
+  body[data-view="props"]  #props{
+    display:flex; flex-wrap:wrap; align-content:flex-start; gap:10px; padding:12px;
+  }
+  body[data-view="report"] #report{ display:block; padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px)); }
+  #props .prop{ flex:0 0 calc(50% - 5px); }
+  #props .prop canvas{ height:118px; }
+
+  /* لمس مريح */
+  .sec>summary{ padding:14px; font-size:14px; min-height:48px; }
+  .sec .body{ padding:12px 14px 16px; }
+  .row>input, .row>select{ min-height:42px; font-size:14px; padding:8px 10px; }
+  .row>label{ flex:1 1 100%; font-size:12.5px; margin-bottom:2px; }
+  .grid2, .grid3{ grid-template-columns:1fr 1fr; gap:10px; }
+  input[type=checkbox]{ width:22px; height:22px; }
+  .btn.sm{ padding:9px 12px; font-size:12.5px; min-height:40px; }
+  table.t{ font-size:11px; }
+  table.t th, table.t td{ padding:6px 5px; }
+  table.t input, table.t select{ min-height:34px; font-size:12px; }
+
+  /* أدوات المخطط */
+  #tools{ font-size:12px; padding:8px; gap:7px; }
+  #tools button{ padding:7px 11px; font-size:12px; min-height:36px; }
+  .layToggleLbl{ padding:7px 12px; min-height:36px; }
+
+  /* شريط التبويب السفلي */
+  #mobileTabs{
+    position:fixed; inset-inline:0; bottom:0; z-index:60;
+    display:flex; background:#16202b;
+    padding-bottom:env(safe-area-inset-bottom,0px);
+    box-shadow:0 -2px 14px rgba(0,0,0,.18);
+  }
+  #mobileTabs button{
+    flex:1; border:0; background:transparent; color:rgba(255,255,255,.62);
+    padding:8px 2px 9px; font-size:11.5px; font-weight:600; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; gap:3px; min-height:var(--tabH);
+  }
+  #mobileTabs button span{ font-size:17px; line-height:1; }
+  #mobileTabs button.on{ color:#fff; box-shadow:inset 0 -3px 0 var(--accent); }
+}
+
+/* ---------- جوال صغير ---------- */
+@media (max-width:400px){
+  header h1{ font-size:14px; }
+  header .btn{ font-size:11.5px; padding:8px 9px; }
+  #props .prop{ flex:0 0 100%; }
+  .grid2, .grid3{ grid-template-columns:1fr; }
+  #tools{ inset-inline:8px; }
+}
+
+/* ---------- شاشات قصيرة (وضع أفقي) ---------- */
+@media (max-height:540px){
+  #props{ padding:6px 8px; }
+  #props .prop{ flex:0 0 124px; }
+  #props .prop canvas{ height:66px; }
+  #props .prop .tt{ font-size:9.5px; }
+  #props .prop .sc{ display:none; }
+  #report{ max-height:52vh; }
+  .sec>summary{ padding:8px 12px; }
+}
+@media (max-height:540px) and (max-width:780px){
+  #side, #props, #report{ top:var(--hdrH,48px); }
+  #mobileTabs button{ font-size:10.5px; padding:5px 2px 6px; min-height:46px; }
+  #mobileTabs button span{ font-size:14px; }
+  :root{ --tabH:46px; }
 }

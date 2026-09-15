@@ -17,10 +17,10 @@
   <h1>استوديو التصميم المعماري</h1>
   <span class="sub">الفكرة المبدئية · الارتدادات · المواقف · توزيع الأدوار</span>
   <span class="spacer"></span>
-  <button class="btn" id="btnGen">توليد المقترحات</button>
+  <button class="btn" id="btnGen"><span class="l">توليد المقترحات</span><span class="s">توليد</span></button>
   <button class="btn ghost" id="btnReport">التقرير</button>
-  <button class="btn ghost" id="btnPng">تصدير صورة PNG</button>
-  <button class="btn ghost" id="btnDxf">تصدير AutoCAD DXF</button>
+  <button class="btn ghost" id="btnPng"><span class="l">تصدير صورة PNG</span><span class="s">PNG</span></button>
+  <button class="btn ghost" id="btnDxf"><span class="l">تصدير AutoCAD DXF</span><span class="s">DXF</span></button>
 </header>
 
 <main>
@@ -63,10 +63,12 @@
       <summary><span class="n">2</span> تحديد الشوارع والجار على الكروكي</summary>
       <div class="body">
         <div class="hint">حدّد نوع كل ضلع من أضلاع الأرض: شارع (مع عرضه) أو جار. ارتداد الشارع = العرض ÷ 5 (لا يقل عن 3 م ولا يزيد عن 6 م)، وارتداد الجار 2 م.</div>
-        <table class="t" id="edgeTable">
-          <thead><tr><th>الضلع</th><th>الطول</th><th>النوع</th><th>عرض الشارع</th><th>اسم/وصف</th><th>مواقف</th><th>ارتداد إضافي</th></tr></thead>
-          <tbody></tbody>
-        </table>
+        <div class="tscroll">
+          <table class="t" id="edgeTable">
+            <thead><tr><th>الضلع</th><th>الطول</th><th>النوع</th><th>عرض الشارع</th><th>اسم/وصف</th><th>مواقف</th><th>ارتداد إضافي</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </details>
 
@@ -169,10 +171,12 @@
           <label>الدور</label><select id="floorSel"></select>
           <button class="btn sm" id="applyPreset">تحميل برنامج جاهز</button>
         </div>
-        <table class="t" id="progTable">
-          <thead><tr><th>الفراغ</th><th>المساحة م²</th><th>أقل عرض</th><th>د.مياه</th><th>تهوية</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
+        <div class="tscroll">
+          <table class="t" id="progTable">
+            <thead><tr><th>الفراغ</th><th>المساحة م²</th><th>أقل عرض</th><th>د.مياه</th><th>تهوية</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
         <div class="row" style="margin-top:6px">
           <select id="addSpace" style="flex:2"></select>
           <button class="btn sm" id="btnAddSpace">+ إضافة</button>
@@ -217,6 +221,13 @@
     <div id="report"></div>
   </section>
 </main>
+
+<nav id="mobileTabs" aria-label="تنقّل">
+  <button type="button" data-view="plan" class="on"><span>▦</span>المخطط</button>
+  <button type="button" data-view="inputs"><span>☰</span>المدخلات</button>
+  <button type="button" data-view="props"><span>❖</span>المقترحات</button>
+  <button type="button" data-view="report"><span>▤</span>التقرير</button>
+</nav>
 
 <script src="./js/geom.js"></script>
 <script src="./js/rules.js"></script>

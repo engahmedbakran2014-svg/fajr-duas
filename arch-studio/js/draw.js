@@ -23,9 +23,13 @@
   View.prototype.fit = function (poly, padPx, worldMargin) {
     if (!poly || !poly.length) return;
     var b = G.bbox(poly), cw = this.canvas.width / this.dpr(), ch = this.canvas.height / this.dpr();
+    /* هامش متكيّف: أصغر على الشاشات الضيقة حتى لا يصغر المخطط */
     var m = worldMargin === undefined ? 4.5 : worldMargin;
+    var narrow = Math.min(cw, ch) < 520;
+    if (narrow) m = Math.max(1.2, Math.min(m, Math.min(b.w, b.h) * 0.10));
     b = { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m, w: b.w + 2 * m, h: b.h + 2 * m };
     padPx = padPx === undefined ? 30 : padPx;
+    if (narrow) padPx = Math.min(padPx, 16);
     var sx = (cw - 2 * padPx) / Math.max(0.5, b.w), sy = (ch - 2 * padPx) / Math.max(0.5, b.h);
     this.scale = Math.max(1.2, Math.min(sx, sy));
     this.ox = cw / 2 - (b.minX + b.w / 2) * this.scale;
@@ -425,13 +429,10 @@
       if (L.columns !== false) drawColumns(c, v, pr.columns);
 
       /* بطاقة الوحدة ومساحتها */
-      if (L.labels !== false && pr.units && pr.units.length) {
-        var mb = G.bbox(pr.mass);
+      if (L.labels !== false && pr.units && pr.units.length > 1) {
         pr.units.forEach(function (u, ui) {
           if (!u.at) return;
-          var anchor = pr.units.length > 1 ? u.at : { x: (mb.minX + mb.maxX) / 2, y: mb.maxY };
-          var p = v.w2s(anchor);
-          if (pr.units.length === 1) p.y += 20;   // داخل الكتلة لا فوق خط الأبعاد
+          var p = v.w2s(u.at);
           c.save();
           c.font = '700 12px "Tajawal",Arial'; c.textAlign = 'center'; c.direction = 'rtl';
           var txt = u.label + ' — ' + u.area.toFixed(1) + ' م²';
@@ -497,6 +498,7 @@
   }
 
   function drawOverlay(c, v, S, cw, ch) {
+    S = S || {};
     c.save(); c.setTransform(v.dpr(), 0, 0, v.dpr(), 0, 0);
     /* سهم الشمال */
     var nx = 46, ny = 50;
@@ -505,6 +507,20 @@
     c.fillStyle = '#2b3440'; c.fill();
     c.font = '700 12px Tajawal,Arial'; c.textAlign = 'center'; c.fillText('N', 0, 28);
     c.restore();
+
+    /* بطاقة الوحدة (وحدة واحدة) */
+    if (S.proposal && S.proposal.units && S.proposal.units.length === 1 && (S.layers || {}).labels !== false) {
+      var u1 = S.proposal.units[0];
+      c.save();
+      c.font = '700 12.5px "Tajawal",Arial'; c.direction = 'rtl'; c.textAlign = 'right';
+      var txt1 = u1.label + ' — ' + u1.area.toFixed(1) + ' م²';
+      var tw1 = c.measureText(txt1).width + 20, bx1 = 22, by1 = ch - 74;
+      c.fillStyle = 'rgba(255,255,255,0.94)'; c.strokeStyle = '#b4802e'; c.lineWidth = 1.4;
+      if (c.roundRect) { c.beginPath(); c.roundRect(bx1, by1, tw1, 26, 7); c.fill(); c.stroke(); }
+      else { c.fillRect(bx1, by1, tw1, 26); c.strokeRect(bx1, by1, tw1, 26); }
+      c.fillStyle = '#8d6220'; c.fillText(txt1, bx1 + tw1 - 10, by1 + 18);
+      c.restore();
+    }
 
     /* مقياس الرسم */
     var target = 100, meters = target / v.scale;

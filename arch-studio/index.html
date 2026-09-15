@@ -194,6 +194,8 @@
         <div class="tb">
           <button id="zFit">ملء الشاشة</button><button id="zIn">+</button><button id="zOut">−</button>
         </div>
+        <input type="checkbox" id="layToggle" class="layToggleBox">
+        <label for="layToggle" class="layToggleLbl">الطبقات</label>
         <div class="lay" id="layers"></div>
       </div>
     </div>
@@ -209,6 +211,7 @@
 <script src="./js/layout.js"></script>
 <script src="./js/draw.js"></script>
 <script src="./js/dxf.js"></script>
+<script src="./js/zip.js"></script>
 <script src="./js/app.js"></script>
 <script>if("serviceWorker" in navigator&&location.protocol!=="file:"){addEventListener("load",function(){navigator.serviceWorker.register("./sw.js").catch(function(){});});}</script>
 </body>

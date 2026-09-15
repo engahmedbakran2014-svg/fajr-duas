@@ -556,13 +556,49 @@
   function exportDXF() {
     var s = scene(); s.exportGrid = false;
     var txt = DXF.build(s, metaLines());
-    save(new Blob(['﻿' + txt], { type: 'application/dxf' }), 'concept-floor' + S.activeFloor + '.dxf');
+    var nm = 'concept-floor' + S.activeFloor + '.dxf';
+    save(new Blob(['﻿' + txt], { type: 'application/dxf' }), nm, nm);
   }
-  function save(blob, name) {
+
+  /* التنزيل: يستخدم قناة الحفظ الآمنة إن وُجدت، وإلا الرابط المباشر.
+     يُغلَّف DXF داخل ZIP عند الحفظ عبر القناة الآمنة لأن امتداده غير مسموح بها. */
+  var dlCap, dlTried = false;
+  function getDownloads() {
+    if (dlTried) return Promise.resolve(dlCap);
+    dlTried = true;
+    try {
+      if (window.claude && typeof window.claude.use === 'function') {
+        return window.claude.use('downloads').then(
+          function (d) { dlCap = d; return d; },
+          function () { dlCap = null; return null; });
+      }
+    } catch (e) { /* بيئة تشغيل عادية */ }
+    dlCap = null;
+    return Promise.resolve(null);
+  }
+  function anchorSave(blob, name) {
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  }
+  function save(blob, name, zipInner) {
+    getDownloads().then(function (dl) {
+      if (!dl) { anchorSave(blob, name); return; }
+      var prep = (zipInner && window.Zip)
+        ? blob.arrayBuffer().then(function (buf) {
+            return {
+              data: new Blob([window.Zip.single(zipInner, new Uint8Array(buf))]),
+              name: name.replace(/\.[^.]+$/, '') + '.zip'
+            };
+          })
+        : Promise.resolve({ data: blob, name: name });
+      prep.then(function (f) { return dl.save({ filename: f.name, data: f.data }); })
+        .catch(function (err) {
+          if (err && err.code === 'declined') return;
+          anchorSave(blob, name);
+        });
+    });
   }
 
   /* ============================================================

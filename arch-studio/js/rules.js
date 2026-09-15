@@ -16,6 +16,10 @@
     /* نسبة البناء */
     buildRatio: 0.60,
 
+    /* الرصيف وتقويس الركن */
+    sidewalk: { ratio: 0.10, min: 1.00, max: 3.10 },
+    cornerRadius: 9.00,
+
     /* المواقف */
     stallW: 2.80,
     stallL: 5.50,
@@ -74,6 +78,13 @@
     o = o || DEF;
     var raw = streetWidth / o.streetDivisor;
     return clamp(raw, o.streetMin, o.streetMax);
+  }
+
+  /* ---------- عرض الرصيف = 10% من عرض الشارع (1.00 – 3.10 م) ---------- */
+  function sidewalkWidth(streetWidth, o) {
+    o = o || DEF;
+    if (!streetWidth) return 0;
+    return +clamp(streetWidth * o.sidewalk.ratio, o.sidewalk.min, o.sidewalk.max).toFixed(2);
   }
 
   /* ---------- الارتداد الذي يتطلبه نوع الموقف ---------- */
@@ -219,7 +230,7 @@
   }
 
   global.Rules = {
-    DEF: DEF, clamp: clamp,
+    DEF: DEF, clamp: clamp, sidewalkWidth: sidewalkWidth,
     streetSetback: streetSetback, parkingSetback: parkingSetback, edgeSetback: edgeSetback,
     requiredParking: requiredParking, heights: heights, wallThickness: wallThickness,
     stairDesign: stairDesign, entranceSteps: entranceSteps, coreSize: coreSize, checkRoom: checkRoom

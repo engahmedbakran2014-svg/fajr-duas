@@ -10,7 +10,8 @@
   var S = {
     plotMode: 'rect', pw: 25, ph: 30, coords: [],
     gridSize: 1, ratio: 0.60, projectionDepth: 1.25, fillRatio: false,
-    edgeDefs: [], setbacks: [], plot: null, envelope: null, projection: null,
+    edgeDefs: [], setbacks: [], plot: null, plotCut: null, corners: [], sidewalks: [],
+    cornerRadius: 9, envelope: null, projection: null,
     parking: { enabled: true, type: 'perp', angle: 45, optimize: true },
     parkingResult: null, parkingRequired: null,
     bldType: 'villa', floors: 2, unitsPerFloor: 1, hGround: 4.5, hTypical: 3.3,
@@ -109,24 +110,42 @@
       units: [{ count: unitsCount, area: S.unitArea }]
     });
 
+    /* 2-ب) تقويس الأركان عند التقاء شارعين (نصف قطر 9 م) + الأرصفة */
+    var eds0 = G.edges(S.plot), nE = eds0.length;
+    S.sidewalks = S.edgeDefs.map(function (d) { return d.type === 'street' ? R.sidewalkWidth(d.streetWidth) : 0; });
+    var radii = S.plot.map(function (_, i) {
+      var prev = S.edgeDefs[(i - 1 + nE) % nE], cur = S.edgeDefs[i];
+      return (prev && cur && prev.type === 'street' && cur.type === 'street') ? (S.cornerRadius || R.DEF.cornerRadius) : 0;
+    });
+    var fil = G.filletCorners(S.plot, radii, 14);
+    S.plotCut = fil.poly;
+    S.corners = fil.corners;
+
     /* 3) تخطيط المواقف (مع تحسين الارتداد عند الحاجة) */
     if (S.parking.enabled) {
       if (S.parking.optimize) {
-        var opt = Parking.optimizeSetback(S.plot, S.setbacks, S.edgeDefs, S.parking, S.parkingRequired.total, 6);
+        var opt = Parking.optimizeSetback(S.plot, S.setbacks, S.edgeDefs, S.parking, S.parkingRequired.total, 6, S.corners);
         S.parkingResult = opt.result;
         if (opt.setbacks && opt.extra > 0) {
           S.setbacks = opt.setbacks;
           S.messages.push({ t: 'warn', m: 'زيد ارتداد الشارع بمقدار ' + opt.extra.toFixed(2) + ' م لتحقيق ' + opt.result.count + ' موقف' });
         }
       } else {
-        S.parkingResult = Parking.layout(S.plot, S.setbacks, S.edgeDefs, S.parking);
+        S.parkingResult = Parking.layout(S.plot, S.setbacks, S.edgeDefs, S.parking, S.corners);
       }
       var note = Parking.deficitNote(S.parkingRequired.total, S.parkingResult.count);
       if (note) S.messages.push({ t: 'bad', m: note });
-    } else { S.parkingResult = { stalls: [], count: 0, byEdge: [] }; }
+    } else {
+      S.parkingResult = Parking.layout(S.plot, S.setbacks, S.edgeDefs, { enabled: false }, S.corners);
+    }
 
     /* 4) حيّز البناء */
     S.envelope = G.offsetPerEdge(S.plot, S.setbacks);
+    if (S.envelope && S.corners.length) {
+      /* حدّ البناء يتبع تقويس الركن أيضًا */
+      var cutEnv = G.clipToConvex(S.envelope, S.plotCut);
+      if (cutEnv && G.area(cutEnv) > 20) S.envelope = cutEnv;
+    }
     if (!S.envelope) {
       S.messages.push({ t: 'bad', m: 'الارتدادات أكبر من أبعاد الأرض — لا يوجد حيّز بناء' });
       S.proposals = []; return;
@@ -247,7 +266,8 @@
     return {
       plot: S.plot, envelope: S.envelope,
       projection: S.activeFloor > 0 ? S.projection : (S.floors > 1 ? S.projection : null),
-      edgeDefs: S.edgeDefs, setbacks: S.setbacks,
+      edgeDefs: S.edgeDefs, setbacks: S.setbacks, plotCut: S.plotCut, corners: S.corners,
+      sidewalks: S.sidewalks,
       parking: S.activeFloor === 0 ? S.parkingResult : null,
       proposal: S.proposals[S.chosen] || null,
       wallThickness: wallThicknessFor(f),
@@ -321,13 +341,21 @@
     }
     h.push('</div>');
 
-    h.push('<h3>الارتداد لكل ضلع</h3><table class="t"><tr><th>الضلع</th><th>النوع</th><th>الطول</th><th>الارتداد</th><th>الحاكم</th></tr>');
+    h.push('<h3>الارتداد والرصيف لكل ضلع</h3><table class="t"><tr><th>الضلع</th><th>النوع</th><th>الطول</th><th>الرصيف</th><th>الارتداد</th><th>عمق شريط المواقف</th><th>الحاكم</th></tr>');
     (S.setbackDetail || []).forEach(function (d, i) {
-      var e = S.edgeDefs[i];
+      var e = S.edgeDefs[i], sw = (S.sidewalks || [])[i] || 0;
       h.push('<tr><td>' + (i + 1) + '</td><td>' + (e.type === 'street' ? 'شارع ' + e.streetWidth + ' م' : 'جار') +
-        '</td><td>' + e.length.toFixed(2) + '</td><td><b>' + S.setbacks[i].toFixed(2) + '</b></td><td style="text-align:right">' + d.governing + '</td></tr>');
+        '</td><td>' + e.length.toFixed(2) + '</td><td>' + (sw ? sw.toFixed(2) + ' م' : '—') +
+        '</td><td><b>' + S.setbacks[i].toFixed(2) + '</b></td><td>' + (sw ? (sw + S.setbacks[i]).toFixed(2) + ' م' : '—') +
+        '</td><td style="text-align:right">' + d.governing + '</td></tr>');
     });
     h.push('</table>');
+    h.push('<div class="hint">عرض الرصيف = 10% من عرض الشارع (لا يقل عن 1.00 م ولا يزيد عن 3.10 م). ' +
+      'المواقف تبدأ من حد الرصيف وتمتد حتى حد المبنى، فتبرز قليلًا خارج حد الأرض بمقدار عرض الرصيف.</div>');
+    if (S.corners && S.corners.length) {
+      h.push('<div class="okbox">تقويس الركن عند التقاء شارعين: ' + S.corners.length + ' ركن بنصف قطر ' +
+        S.corners[0].radius.toFixed(2) + ' م — لا تُحتسب مواقف داخل الزاوية الركنية.</div>');
+    }
 
     h.push('<h3>المواقف</h3><div class="kv">');
     kv(h, 'المطلوب (تجاري)', S.parkingRequired.commercial + ' موقف (' + S.commArea + ' م² ÷ 50)');
@@ -336,6 +364,8 @@
     kv(h, 'المحقق بالتصميم', '<b>' + (S.parkingResult ? S.parkingResult.count : 0) + '</b> موقف');
     kv(h, 'نوع الموقف', ({ perp: 'عمودي 90°', angle: 'زاوية ' + S.parking.angle + '°', parallel: 'موازي' })[S.parking.type]);
     kv(h, 'مقاس الموقف', R.DEF.stallW + ' × ' + R.DEF.stallL + ' م');
+    kv(h, 'بداية الموقف', 'من حد الرصيف');
+    kv(h, 'تقويس الركن', (S.corners && S.corners.length) ? (S.corners.length + ' ركن × ' + S.corners[0].radius.toFixed(2) + ' م') : 'لا يوجد التقاء شارعين');
     h.push('</div>');
 
     h.push('<h3>الارتفاعات والمناسيب</h3><table class="t"><tr><th>الدور</th><th>الارتفاع</th><th>من منسوب</th><th>إلى منسوب</th><th>الجدار الخارجي</th><th>درجات السلم</th><th>القائم</th><th>القلبات</th></tr>');

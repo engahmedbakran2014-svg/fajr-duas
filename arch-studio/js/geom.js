@@ -254,6 +254,48 @@
     };
   }
 
+  /* ---------- تقويس الأركان بنصف قطر (fillet) ----------
+     radii[i] = نصف القطر عند الرأس رقم i (0 = بلا تقويس)
+     يعيد المضلع بعد استبدال الركن بقوس، مع تفاصيل كل ركن مقوّس    */
+  function filletCorners(poly, radii, segs) {
+    var p = ensureCCW(poly), n = p.length, out = [], info = [];
+    segs = segs || 12;
+    for (var i = 0; i < n; i++) {
+      var prev = p[(i - 1 + n) % n], cur = p[i], next = p[(i + 1) % n];
+      var R = radii[i] || 0;
+      var v1 = norm(sub(prev, cur)), v2 = norm(sub(next, cur));
+      var cosA = Math.max(-1, Math.min(1, dot(v1, v2)));
+      var ang = Math.acos(cosA);
+      if (R <= 0 || ang < 0.15 || ang > Math.PI - 0.15) { out.push(cur); continue; }
+      var t = R / Math.tan(ang / 2);
+      var maxT = Math.min(dist(cur, prev), dist(cur, next)) * 0.45;
+      if (t > maxT) { t = maxT; R = t * Math.tan(ang / 2); }
+      var T1 = add(cur, mul(v1, t)), T2 = add(cur, mul(v2, t));
+      var bis = norm(add(v1, v2));
+      var C = add(cur, mul(bis, R / Math.sin(ang / 2)));
+      var a1 = Math.atan2(T1.y - C.y, T1.x - C.x), a2 = Math.atan2(T2.y - C.y, T2.x - C.x);
+      var dA = a2 - a1;
+      while (dA > Math.PI) dA -= 2 * Math.PI;
+      while (dA < -Math.PI) dA += 2 * Math.PI;
+      var arc = [];
+      for (var k = 0; k <= segs; k++) {
+        var a = a1 + dA * k / segs;
+        arc.push({ x: C.x + R * Math.cos(a), y: C.y + R * Math.sin(a) });
+      }
+      arc.forEach(function (q) { out.push(q); });
+      info.push({ vertex: i, corner: cur, center: C, radius: +R.toFixed(2), tangent: +t.toFixed(2), u1: v1, u2: v2, arc: arc });
+    }
+    return { poly: clean(out), corners: info };
+  }
+
+  /* هل النقطة داخل المنطقة المقطوعة من الركن؟ */
+  function inCornerCut(pt, info) {
+    var d1 = dot(sub(pt, info.corner), info.u1), d2 = dot(sub(pt, info.corner), info.u2);
+    if (d1 < -0.01 || d2 < -0.01) return false;
+    if (d1 > info.tangent + 0.01 || d2 > info.tangent + 0.01) return false;
+    return dist(pt, info.center) > info.radius + 0.01;
+  }
+
   /* ---------- أكبر مستطيل محاذٍ للمحاور داخل مضلع (تقريبي بالمسح) ---------- */
   function inscribedRect(poly, step) {
     step = step || 0.25;
@@ -300,6 +342,7 @@
     clipHalfPlane: clipHalfPlane, rect: rect, rectFrom: rectFrom, clipToRect: clipToRect,
     clipToConvex: clipToConvex, isConvex: isConvex, pointInPoly: pointInPoly,
     distToSeg: distToSeg, distToBoundary: distToBoundary, touchLength: touchLength,
-    dominantAngle: dominantAngle, makeFrame: makeFrame, inscribedRect: inscribedRect
+    dominantAngle: dominantAngle, makeFrame: makeFrame, inscribedRect: inscribedRect,
+    filletCorners: filletCorners, inCornerCut: inCornerCut
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -317,10 +317,33 @@
       });
     }
 
-    /* الأرض */
+    /* الرصيف */
+    if (S.parking && S.parking.walks && L.context !== false) {
+      S.parking.walks.forEach(function (w) {
+        if (!w.poly) return;
+        fillPoly(c, v, w.poly, '#e6e2d6', 0.95);
+        strokePoly(c, v, w.poly, '#9a917f', 1.1);
+        var b2 = G.bbox(w.poly);
+        if (Math.min(b2.w, b2.h) * v.scale > 14) {
+          fitLabel(c, v, w.poly, 'رصيف ' + w.width.toFixed(2) + ' م', null, '#6b6355');
+        }
+      });
+    }
+
+    /* الأرض (مع تقويس الركن عند التقاء شارعين) */
     if (S.plot) {
-      fillPoly(c, v, S.plot, '#ffffff', 0.85);
-      strokePoly(c, v, S.plot, THEME.plot, 2.4);
+      var outline = S.plotCut || S.plot;
+      fillPoly(c, v, outline, '#ffffff', 0.85);
+      strokePoly(c, v, outline, THEME.plot, 2.4);
+      if (S.corners && S.corners.length) {
+        S.corners.forEach(function (cn) {
+          line(c, v, cn.center, cn.arc[0], '#b02a2a', 0.9, [4, 3]);
+          line(c, v, cn.center, cn.arc[cn.arc.length - 1], '#b02a2a', 0.9, [4, 3]);
+          var mid = cn.arc[Math.floor(cn.arc.length / 2)];
+          var lp = { x: (cn.center.x + mid.x) / 2, y: (cn.center.y + mid.y) / 2 };
+          text(c, v, lp, 'نق ' + cn.radius.toFixed(2), { size: 10, bold: true, halo: 4, color: '#b02a2a' });
+        });
+      }
     }
 
     var pr = S.proposal;

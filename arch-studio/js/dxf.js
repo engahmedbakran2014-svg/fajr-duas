@@ -10,7 +10,8 @@
     ['00-GRID', 8], ['01-PLOT', 1], ['02-STREET', 30], ['03-SETBACK', 5],
     ['04-PARKING', 4], ['05-WALL', 7], ['06-ROOM', 3], ['07-WC', 141],
     ['08-CORRIDOR', 9], ['09-COURT', 131], ['10-STAIR', 6], ['11-DOOR', 2],
-    ['12-TEXT', 7], ['13-DIM', 30], ['14-YARD', 61], ['15-PROJECTION', 211]
+    ['12-TEXT', 7], ['13-DIM', 30], ['14-YARD', 61], ['15-PROJECTION', 211],
+    ['16-SIDEWALK', 8], ['17-CORNER', 1], ['18-FURNITURE', 253], ['19-COLUMN', 1], ['20-WINDOW', 5]
   ];
 
   function Writer() { this.s = []; }
@@ -80,9 +81,24 @@
         lineE(w, '00-GRID', { x: b.minX - g, y: y }, { x: b.maxX + g, y: y });
     }
 
+    /* الرصيف وتقويس الركن */
+    if (S.parking && S.parking.walks) {
+      S.parking.walks.forEach(function (wk) {
+        if (!wk.poly) return;
+        polyline(w, '16-SIDEWALK', wk.poly, true);
+        textE(w, '16-SIDEWALK', G.centroid(wk.poly), 'رصيف ' + wk.width.toFixed(2), 0.35);
+      });
+    }
+    if (S.corners) {
+      S.corners.forEach(function (cn) {
+        polyline(w, '17-CORNER', cn.arc, false);
+        textE(w, '17-CORNER', cn.center, 'R=' + cn.radius.toFixed(2), 0.40);
+      });
+    }
+
     /* الأرض + الشوارع + الجيران */
     if (S.plot) {
-      polyline(w, '01-PLOT', S.plot, true);
+      polyline(w, '01-PLOT', S.plotCut || S.plot, true);
       var eds = G.edges(S.plot);
       eds.forEach(function (e, i) {
         var def = (S.edgeDefs || [])[i] || {};
@@ -130,6 +146,9 @@
         textE(w, '12-TEXT', G.centroid(cr.poly), 'ممر ' + cr.width, 0.35);
       });
       (pr.terraces || []).forEach(function (t) { polyline(w, '14-YARD', t.poly, true); });
+      (pr.columns || []).forEach(function (cl) { polyline(w, '19-COLUMN', cl.poly, true); });
+      (pr.windows || []).forEach(function (wn) { lineE(w, '20-WINDOW', wn.a, wn.b); });
+      (pr.furniture || []).forEach(function (f) { polyline(w, '18-FURNITURE', f.poly, true); });
       (pr.rooms || []).forEach(function (rm) {
         polyline(w, '06-ROOM', rm.poly, true);
         var cen = G.centroid(rm.poly);

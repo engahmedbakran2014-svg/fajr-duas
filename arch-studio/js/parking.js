@@ -6,28 +6,40 @@
   'use strict';
   var G = global.Geom, R = global.Rules;
 
-  /* شريط الارتداد لضلع الشارع: رباعي بين حد الأرض وحد المبنى */
-  function stripForEdge(edge, setback, sideTrimA, sideTrimB) {
-    var u = edge.dir, n = edge.inward;
-    var a = G.add(edge.a, G.mul(u, sideTrimA || 0));
-    var b = G.add(edge.b, G.mul(u, -(sideTrimB || 0)));
-    return [a, b, G.add(b, G.mul(n, setback)), G.add(a, G.mul(n, setback))];
+  /* شريط المواقف: من حد الرصيف (خارج حد الأرض) حتى حد المبنى */
+  function stripForEdge(edge, setback, sidewalk, sideTrimA, sideTrimB) {
+    var u = edge.dir, n = edge.inward, sw = sidewalk || 0;
+    var a = G.add(G.add(edge.a, G.mul(u, sideTrimA || 0)), G.mul(n, -sw));
+    var b = G.add(G.add(edge.b, G.mul(u, -(sideTrimB || 0))), G.mul(n, -sw));
+    return [a, b, G.add(b, G.mul(n, sw + setback)), G.add(a, G.mul(n, sw + setback))];
   }
 
-  /* توليد مواقف على ضلع واحد */
-  function stallsOnEdge(edge, setback, opt) {
+  /* شريط الرصيف نفسه (للرسم) */
+  function walkForEdge(edge, sidewalk) {
+    var n = edge.inward, sw = sidewalk || 0;
+    if (sw <= 0) return null;
+    return [edge.a, edge.b, G.add(edge.b, G.mul(n, -sw)), G.add(edge.a, G.mul(n, -sw))];
+  }
+
+  /* توليد مواقف على ضلع واحد — تبدأ من حد الرصيف وتنتهي عند حد المبنى */
+  function stallsOnEdge(edge, setback, opt, sidewalk) {
     var o = R.DEF, type = opt.type, ang = R.clamp(opt.angle || 45, 45, 60);
     var margin = opt.margin === undefined ? 0.50 : opt.margin;   // ابتعاد عن حدود الجار
-    var u = edge.dir, n = edge.inward;
+    var u = edge.dir, n = edge.inward, sw = sidewalk || 0;
     var usable = edge.length - 2 * margin;
     if (usable <= o.stallW) return [];
-    var out = [], depthAvail = setback - 0.20;                   // 20 سم فاصل عن المبنى
+    var out = [], depthAvail = sw + setback - 0.20;              // الرصيف + الارتداد − فاصل عن المبنى
 
+    /* d = 0 عند حد الرصيف الخارجي، ويزداد للداخل */
     function place(originT, corners) {
       var poly = corners.map(function (c) {
-        return G.add(G.add(edge.a, G.mul(u, originT + c[0])), G.mul(n, c[1]));
+        return G.add(G.add(edge.a, G.mul(u, originT + c[0])), G.mul(n, c[1] - sw));
       });
-      out.push({ poly: poly, index: out.length + 1, type: type, angle: type === 'angle' ? ang : (type === 'perp' ? 90 : 0) });
+      out.push({
+        poly: poly, index: out.length + 1, type: type,
+        angle: type === 'angle' ? ang : (type === 'perp' ? 90 : 0),
+        overhang: +sw.toFixed(2)
+      });
     }
 
     if (type === 'perp') {
@@ -65,38 +77,54 @@
     return out;
   }
 
-  /* التخطيط الكامل: لكل ضلع شارع */
-  function layout(plotPoly, setbacks, edgeDefs, opt) {
-    var eds = G.edges(plotPoly), all = [], byEdge = [];
+  /* التخطيط الكامل: لكل ضلع شارع، مع استبعاد الزاوية الركنية المقوّسة */
+  function layout(plotPoly, setbacks, edgeDefs, opt, corners) {
+    var eds = G.edges(plotPoly), all = [], byEdge = [], walks = [];
+    corners = corners || [];
     eds.forEach(function (e, i) {
       var def = edgeDefs[i] || {};
-      if (def.type !== 'street' || def.parkingOn === false || !opt.enabled) { byEdge.push({ edge: i, count: 0, stalls: [] }); return; }
+      var sw = def.type === 'street' ? R.sidewalkWidth(def.streetWidth) : 0;
+      if (sw > 0) walks.push({ edge: i, width: sw, poly: walkForEdge(e, sw) });
+      if (def.type !== 'street' || def.parkingOn === false || !opt.enabled) { byEdge.push({ edge: i, count: 0, stalls: [], sidewalk: sw }); return; }
       var sb = setbacks[i];
-      var st = stallsOnEdge(e, sb, opt);
-      // قص المواقف داخل حدود الأرض
+      var st = stallsOnEdge(e, sb, opt, sw);
+      /* حدود السماح: حد الأرض مزاحًا للخارج بعرض الرصيف على أضلاع الشوارع */
+      var bound = G.offsetPerEdge(plotPoly, edgeDefs.map(function (d2) {
+        return d2.type === 'street' ? -R.sidewalkWidth(d2.streetWidth) : 0;
+      })) || plotPoly;
       st = st.filter(function (s) {
-        var c = G.centroid(s.poly);
-        return G.pointInPoly(c, plotPoly);
+        if (!G.pointInPoly(G.centroid(s.poly), bound)) return false;
+        /* لا مواقف داخل الزاوية الركنية المقوّسة */
+        for (var ci = 0; ci < corners.length; ci++) {
+          for (var vi = 0; vi < s.poly.length; vi++) {
+            if (G.inCornerCut(s.poly[vi], corners[ci])) return false;
+          }
+          if (G.dist(G.centroid(s.poly), corners[ci].corner) < corners[ci].radius * 0.55) return false;
+        }
+        return true;
       });
       st.forEach(function (s) { s.edgeIndex = i; });
-      byEdge.push({ edge: i, count: st.length, stalls: st, setback: sb, strip: stripForEdge(e, sb, 0, 0) });
+      byEdge.push({
+        edge: i, count: st.length, stalls: st, setback: sb, sidewalk: sw,
+        strip: stripForEdge(e, sb, sw, 0, 0)
+      });
       all = all.concat(st);
     });
     all.forEach(function (s, i) { s.index = i + 1; });
-    return { stalls: all, count: all.length, byEdge: byEdge };
+    return { stalls: all, count: all.length, byEdge: byEdge, walks: walks, corners: corners };
   }
 
   /* كم ارتدادًا إضافيًا نحتاج لتحقيق عدد المواقف المطلوب؟
      نزيد الارتداد على أضلاع الشوارع تدريجيًا (بحد أقصى معقول) */
-  function optimizeSetback(plotPoly, baseSetbacks, edgeDefs, opt, needed, maxExtra) {
+  function optimizeSetback(plotPoly, baseSetbacks, edgeDefs, opt, needed, maxExtra, corners) {
     maxExtra = maxExtra === undefined ? 6 : maxExtra;
-    var best = { extra: 0, result: layout(plotPoly, baseSetbacks, edgeDefs, opt) };
+    var best = { extra: 0, result: layout(plotPoly, baseSetbacks, edgeDefs, opt, corners) };
     if (best.result.count >= needed) return best;
     for (var ex = 0.5; ex <= maxExtra + 1e-9; ex += 0.5) {
       var sb = baseSetbacks.map(function (v, i) {
         return (edgeDefs[i] && edgeDefs[i].type === 'street' && edgeDefs[i].parkingOn !== false) ? v + ex : v;
       });
-      var res = layout(plotPoly, sb, edgeDefs, opt);
+      var res = layout(plotPoly, sb, edgeDefs, opt, corners);
       // إن انعدم المبنى نتوقف
       var env = G.offsetPerEdge(plotPoly, sb);
       if (!env || G.area(env) < 30) break;
@@ -113,7 +141,7 @@
   }
 
   global.Parking = {
-    layout: layout, stallsOnEdge: stallsOnEdge, stripForEdge: stripForEdge,
+    layout: layout, stallsOnEdge: stallsOnEdge, stripForEdge: stripForEdge, walkForEdge: walkForEdge,
     optimizeSetback: optimizeSetback, deficitNote: deficitNote
   };
 })(typeof window !== 'undefined' ? window : globalThis);
